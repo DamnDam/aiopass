@@ -203,10 +203,13 @@ async def test_owner_gets_profile_dropdown(make_app):
     assert "<option value=\"@default\">default</option>" in response.text
     assert "<option value=\"Alice\">Alice</option>" in response.text
     assert "<option value=\"Samantha\">Samantha</option>" in response.text
-    # The owner's own devices are keyed to the @default stub, config name hidden.
+    # The owner's own devices are keyed to the @default stub, config name hidden;
+    # the filter starts on the signed-in profile, not "All profiles".
     assert 'data-profile="@default"' in response.text
     assert "Office PC" in response.text
-    assert ">default</td>" in response.text
+    assert "applyFilter();" in response.text
+    assert "<th>Profile</th>" not in response.text
+    assert ">All profiles</option>" in response.text
     # Non-owner users get no dropdown.
     async with client_for(app) as client:
         response = await client.get("/", headers={"Remote-User": "bob", "Remote-Groups": "family"})
