@@ -245,6 +245,7 @@ def create_app(
         agents: list[dict] | None = None
         profile_error = False
         sessions_error = False
+        devices_visible = False
         known = ""
         wanted = settings.profile_map.get(identity.user, identity.user)
         try:
@@ -254,11 +255,14 @@ def create_app(
                 sorted({p.name for p in snapshot.profiles if p.id and p.name})
             )
             profile = find_profile(snapshot.profiles, wanted)
+            devices_visible = profile is not None
             if profile:
                 if snapshot.api_key_id:
                     try:
                         async with upstream_gate:
                             raw = await upstream.sessions(snapshot.api_key_id)
+                        # Only this user's devices; the key sees the whole config.
+                        mine = profile.name.casefold()
                         sessions = [
                             {
                                 "app": s.app,
@@ -268,6 +272,7 @@ def create_app(
                                 "last_active_rel": _rel_iso(s.last_active),
                             }
                             for s in raw
+                            if s.profile.casefold() == mine
                         ]
                     except UpstreamError:
                         sessions_error = True
@@ -306,6 +311,7 @@ def create_app(
             profile_error=profile_error,
             wanted=wanted,
             known_profiles=known,
+            devices_visible=devices_visible,
             sessions=sessions,
             agents=agents,
             sessions_error=sessions_error,

@@ -27,9 +27,19 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert client.cookies.get("aiopass.csrf")
     assert 'name="code"' in response.text
     assert 'name="csrf"' in response.text
-    assert "Living Room TV" in response.text  # session row
+    assert "Living Room TV" in response.text  # Alice's session row
     assert "Some Movie" in response.text  # now playing
-    assert "iPad" in response.text
+    assert "iPad" not in response.text  # Samantha's device stays hidden
+
+
+async def test_unmapped_user_sees_no_devices_card(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get(
+            "/", headers={"Remote-User": "mallory", "Remote-Groups": "family"}
+        )
+    assert "Devices" not in response.text
+    assert "No profile yet" in response.text
 
 
 async def test_sessions_use_minted_api_key_token_once(make_app):
