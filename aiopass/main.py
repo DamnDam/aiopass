@@ -104,6 +104,11 @@ def _flash_context(payload: dict) -> dict:
             "text": "This profile has a PIN, which AIOPass doesn't hold. "
             "Ask the operator to remove it.",
         }
+    if kind == "rate_limited":
+        return {
+            "severity": "warning",
+            "text": "Too many attempts. Wait a minute before trying again.",
+        }
     if kind == "credential":
         return {
             "severity": "danger",
@@ -225,6 +230,36 @@ def create_app(
             secure=identity.proto == "https",
             path="/",
         )
+        return response
+
+    # HTTP status per flash kind, for fetch submissions; the page reads the
+    # JSON body either way.
+    _KIND_STATUS = {
+        "bad_format": 400,
+        "invalid_code": 409,  # unknown, expired or already approved
+        "rate_limited": 429,
+        "credential": 502,
+        "upstream_rate_limited": 429,
+        "upstream": 503,
+    }
+
+    def json_flash(payload: dict, identity) -> JSONResponse:
+        """JSON answer for fetch submissions; the page toasts on errors."""
+        context = _flash_context(payload)
+        response = JSONResponse(
+            {"ok": context["severity"] == "success", **context},
+            status_code=_KIND_STATUS.get(payload.get("kind", ""), 200),
+        )
+        if context["severity"] == "success":
+            # Banner survives the reload the page performs next.
+            response.set_cookie(
+                FLASH_COOKIE,
+                _seal_flash(payload, settings.csrf_secret),
+                httponly=True,
+                samesite="lax",
+                secure=identity.proto == "https",
+                path="/",
+            )
         return response
 
     @app.exception_handler(Forbidden)
@@ -387,11 +422,22 @@ def create_app(
     async def approve(request: Request) -> HTMLResponse:
         identity = require_bridge_access(request, settings)
 
+        # The page submits with fetch: errors come back as JSON and render as
+        # a toast on the dashboard instead of a full page. No-JS fallback
+        # keeps the redirect/page behaviour.
+        wants_json = request.headers.get("x-requested-with") == "fetch"
+
+        def finish(payload: dict):
+            return json_flash(payload, identity) if wants_json \
+                else redirect_with_flash(payload, identity)
+
         if not per_user.allow(f"user:{identity.user}") or not per_ip.allow(
             f"ip:{identity.ip}"
         ):
             logger.warning("rate limited: user=%s ip=%s", identity.user, identity.ip)
             audit.record(user=identity.user, ip=identity.ip, result="rate-limited")
+            if wants_json:
+                return json_flash({"kind": "rate_limited"}, identity)
             return render(request, "rate_limited.html", status=429)
 
         form = await request.form()
@@ -403,6 +449,15 @@ def create_app(
             or not hmac.compare_digest(form_token, cookie_token)
         ):
             logger.warning("csrf mismatch: user=%s ip=%s", identity.user, identity.ip)
+            if wants_json:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "severity": "warning",
+                        "text": "Session expired. Reload the page and try again.",
+                    },
+                    status_code=403,
+                )
             return render(
                 request,
                 "error.html",
@@ -418,7 +473,7 @@ def create_app(
                 "user=%s ip=%s result=bad-format", identity.user, identity.ip
             )
             audit.record(user=identity.user, ip=identity.ip, result="invalid-code")
-            return redirect_with_flash({"kind": "bad_format"}, identity)
+            return finish({"kind": "bad_format"})
 
         wanted = settings.profile_map.get(identity.user, identity.user)
 
@@ -434,10 +489,7 @@ def create_app(
                         identity.ip,
                     )
                     audit.record(user=identity.user, ip=identity.ip, result="no-profile")
-                    return redirect_with_flash(
-                        {"kind": "profile_missing", "profile": wanted},
-                        identity,
-                    )
+                    return finish({"kind": "profile_missing", "profile": wanted})
                 if profile.locked:
                     logger.info(
                         "user=%s profile=%s ip=%s result=profile-locked",
@@ -451,7 +503,7 @@ def create_app(
                         result="pin-protected",
                         profile=profile.name,
                     )
-                    return redirect_with_flash({"kind": "pin_protected"}, identity)
+                    return finish({"kind": "pin_protected"})
                 device = await upstream.approve(code, profile.id)
             except UpstreamError as exc:
                 payload, result = _failure_flash(exc)
@@ -463,7 +515,7 @@ def create_app(
                     result,
                     exc,
                 )
-                return redirect_with_flash(payload, identity)
+                return finish(payload)
 
         device_label = f"{device.app} on {device.name}" if device.app else device.name
         audit.record(
@@ -480,13 +532,12 @@ def create_app(
             f"{device.app} on {device.name}",
             identity.ip,
         )
-        return redirect_with_flash(
+        return finish(
             {
                 "kind": "approved",
                 "profile": profile.name or "the default profile",
-                "device": f"{device.app} on {device.name}" if device.app else device.name,
-            },
-            identity,
+                "device": device_label,
+            }
         )
 
     return app

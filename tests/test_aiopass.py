@@ -133,6 +133,86 @@ async def test_alert_close_script_present(make_app):
     assert 'closest(".alert")' in response.text
 
 
+async def test_xhr_invalid_code_toasts_409(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "999999", "csrf": token},
+        )
+    assert response.status_code == 409
+    body = response.json()
+    assert body["ok"] is False
+    assert "unknown, expired" in body["text"]
+    assert response.cookies.get("aiopass.flash") is None  # no redirect banner
+
+
+async def test_xhr_success_sets_flash_and_ok(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token},
+        )
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+        flash = response.cookies.get("aiopass.flash")
+        assert flash
+        # The reload the page performs next shows the flash banner.
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "signed in as" in dashboard.text
+
+
+async def test_xhr_rate_limited_is_json_429(make_app):
+    app, stub = make_app({"RATE_LIMIT_USER_PER_MINUTE": "1"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token},
+        )
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token},
+        )
+    assert response.status_code == 429
+    body = response.json()
+    assert body["ok"] is False
+    assert "Too many attempts" in body["text"]
+
+
+async def test_xhr_csrf_mismatch_is_json_403(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": "forged"},
+        )
+    assert response.status_code == 403
+    assert response.json()["ok"] is False
+
+
+async def test_nojs_fallback_still_redirects(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers=BRIDGE_HEADERS,  # no X-Requested-With
+            data={"code": "999999", "csrf": token},
+            follow_redirects=False,
+        )
+    assert response.status_code == 303
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
