@@ -29,7 +29,6 @@ from .authz import Forbidden, require_bridge_access
 from .config import Settings
 from .ratelimit import SlidingWindowLimiter
 from .upstream import (
-    OWNER_SENTINEL,
     AIOStreamsClient,
     InvalidCode,
     PinProtected,
@@ -93,12 +92,6 @@ def _flash_context(payload: dict) -> dict:
             "text": "Enter the six-digit code exactly as your device shows it.",
         }
     if kind == "profile_missing":
-        if profile == OWNER_SENTINEL:
-            return {
-                "severity": "warning",
-                "text": "This instance doesn't allow mapping to the default profile. "
-                "Ask the operator to enable ALLOW_OWNER_PROFILE or map you to a named profile.",
-            }
         text = f'Your profile isn\'t created yet. Ask the operator to add a profile named "{profile}".'
         if known:
             text += f" Existing profiles: {known}."
@@ -273,9 +266,7 @@ def create_app(
             known = ", ".join(
                 sorted({p.name for p in snapshot.profiles if p.id and p.name})
             )
-            profile = find_profile(
-                snapshot.profiles, wanted, allow_owner=settings.allow_owner_profile
-            )
+            profile = find_profile(snapshot.profiles, wanted)
             devices_visible = profile is not None
             if profile:
                 if snapshot.api_key_id:
@@ -379,9 +370,7 @@ def create_app(
         async with upstream_gate:
             try:
                 snapshot = await upstream.config_snapshot()
-                profile = find_profile(
-                    snapshot.profiles, wanted, allow_owner=settings.allow_owner_profile
-                )
+                profile = find_profile(snapshot.profiles, wanted)
                 if profile is None:
                     known = ", ".join(
                         sorted({p.name for p in snapshot.profiles if p.id and p.name})

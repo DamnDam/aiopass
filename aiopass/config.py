@@ -97,7 +97,6 @@ class Settings:
     remote_user_headers: tuple[str, ...]
     remote_groups_headers: tuple[str, ...]
     profile_map: dict[str, str]
-    allow_owner_profile: bool
     logout_url: str  # optional auth-server logout link shown in the navbar
     user_rate_limit: int  # approvals per user per minute
     ip_rate_limit: int  # requests per client IP per minute
@@ -144,8 +143,6 @@ class Settings:
                 env, "REMOTE_GROUPS_HEADER", "Remote-Groups"
             ),
             profile_map=_profile_map(_get(env, "PROFILE_MAP")),
-            allow_owner_profile=_get(env, "ALLOW_OWNER_PROFILE").strip().lower()
-            in ("1", "true", "yes", "on"),
             logout_url=_get(env, "LOGOUT_URL").strip(),
             user_rate_limit=_int_env(env, "RATE_LIMIT_USER_PER_MINUTE", 5),
             ip_rate_limit=_int_env(env, "RATE_LIMIT_IP_PER_MINUTE", 30),

@@ -26,7 +26,7 @@ instead of building if you prefer:
 
 ## Setup
 
-1. **Create the profiles.** AIOStreams app → **Profiles**: one per family member, each with its own history (`own`) and **no PIN** (forward auth is the gate; aiopass refuses PIN-protected profiles). Note each profile's **name** — it must match the mapping below. The configuration's own profile can only be reached via the `@default` mapping and `ALLOW_OWNER_PROFILE=true`; think twice, that profile sees everything.
+1. **Create the profiles.** AIOStreams app → **Profiles**: one per family member, each with its own history (`own`) and **no PIN** (forward auth is the gate; aiopass refuses PIN-protected profiles). Note each profile's **name** — it must match the mapping below. The configuration's own profile is reachable only by an explicit `@default` mapping; think twice, that profile sees everything.
 2. **Credential.** `AIO_CREDENTIAL` is the configuration's `uuid:password` (Basic auth; an alias is accepted in place of the uuid). Copy the UUID from the configure page's Configuration section. Everything the configure page can do, this credential can do — keep it in a Docker secret (`AIO_CREDENTIAL_FILE`, one line `uuid:password`, chmod 600), never in compose plaintext. Rotating the AIOStreams password means rotating this secret too.
 3. **Deploy.** Merge `compose.yaml` into the stack that runs your reverse proxy (or run it standalone, as long as the proxy reaches it), fill in the `<placeholders>`, then `docker compose up -d --build aiopass`.
 4. **Wire the proxy.** Whatever terminates TLS must:
@@ -44,8 +44,7 @@ instead of building if you prefer:
 | `TRUSTED_PROXY_CIDR` | yes | Comma-separated CIDRs of the reverse proxy network; requests from anywhere else are 403 |
 | `REMOTE_USER_HEADER` | no | Forward-auth user header(s) to read, comma-separated, first present wins. Default `Remote-User` |
 | `REMOTE_GROUPS_HEADER` | no | Forward-auth groups header(s). Default `Remote-Groups` (space- or comma-separated values both parse) |
-| `PROFILE_MAP` | no | Comma-separated `user=profile-name` overrides; default is username = profile name (case-insensitive). The special value `@default` targets the configuration's own profile |
-| `ALLOW_OWNER_PROFILE` | no | Opt-in: when `true`, a `PROFILE_MAP` entry pointing at `@default` signs that user's devices into the configuration's own profile — they see everything and act with the config's rights. Default `false` |
+| `PROFILE_MAP` | no | Comma-separated `user=profile-name` overrides; default is username = profile name (case-insensitive). The special value `@default` targets the configuration's own profile — that user sees everything and acts with the config's rights, so use it deliberately |
 | `LOGOUT_URL` | no | Renders a "Sign out" button in the navbar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
 | `RATE_LIMIT_USER_PER_MINUTE` | no | Per user, default 5 |
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |

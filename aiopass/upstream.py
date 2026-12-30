@@ -13,8 +13,7 @@ from dataclasses import dataclass
 import httpx
 
 OWNER_ID = ""
-# PROFILE_MAP value that targets the configuration's own (default) profile;
-# only honoured when Settings.allow_owner_profile is on.
+# PROFILE_MAP value that targets the configuration's own (default) profile.
 OWNER_SENTINEL = "@default"
 USER_PATH = "/api/v1/user"
 API_KEY_TOKEN_PATH = "/api/v1/jellyfin/api-keys/token"
@@ -79,15 +78,13 @@ class SessionEntry:
     playing: str  # now-playing title, empty when idle
 
 
-def find_profile(
-    profiles: list[Profile], wanted: str, allow_owner: bool = False
-) -> Profile | None:
+def find_profile(profiles: list[Profile], wanted: str) -> Profile | None:
     """Match by name (case-insensitive), then by id.
 
-    The owner (id '') never matches by name or id. Mapping a user to it is only
-    possible via the OWNER_SENTINEL value and the explicit opt-in flag.
+    The owner (id '') never matches by name or id — only the explicit
+    OWNER_SENTINEL mapping targets it.
     """
-    if allow_owner and wanted == OWNER_SENTINEL:
+    if wanted == OWNER_SENTINEL:
         owner = next((p for p in profiles if p.id == OWNER_ID), None)
         if owner is not None:
             return owner
