@@ -35,8 +35,11 @@
       <p class="text-body-secondary mb-0">No devices have checked in yet.</p>
       {% endif %}
     {% else %}
-      <p class="text-body-secondary mb-0">Per-device sessions need an AIOStreams API key:
-        create one named “aiopass” under <strong>Connect → API keys</strong> and save.</p>
+      <div class="alert alert-warning mb-0" role="alert">
+        Per-device sessions need an AIOStreams API key:
+        create one named “aiopass” under <strong>Connect → API keys</strong> and save.
+        {%- if is_owner %} See the <a href="/operator">Operator page</a> for the direct link.{% endif %}
+      </div>
     {% endif %}
   </div>
 </div>

@@ -610,10 +610,6 @@ def create_app(
     async def index(request: Request) -> Response:
         identity = require_bridge_access(request, settings)
         data = await _cards_data(identity)
-        # An operator without a dedicated profile has nothing to do on the
-        # landing page — the Operator tab is their home.
-        if data["is_owner"] and data["profile"] is None and not data["profile_error"]:
-            return RedirectResponse("/operator", status_code=303)
         return _landing_response(request, identity, data)
 
     async def _page(request: Request, template: str, operator_only: bool = False) -> Response:
@@ -655,21 +651,44 @@ def create_app(
             for user, profile in sorted(mapping.all().items())
         ]
 
-    async def _operator_page_data(request: Request, identity) -> dict | Response:
-        """Shared pre-work for the operator-only tabs: cards, 503/403 pages.
+    def _issues_for(data: dict) -> list[dict]:
+        """Config problems with their resolution notes, for the Operator
+        tab's issues card. Empty when everything is healthy."""
+        if data.get("credential_error"):
+            return [{
+                "severity": "danger",
+                "title": "AIOStreams rejected the credential",
+                "note": "The configured AIO_CREDENTIAL (uuid:password) was "
+                        "refused. Update it and restart AIOPass; everything "
+                        "on this page depends on it.",
+            }]
+        if data.get("profile_error"):
+            return [{
+                "severity": "warning",
+                "title": "AIOStreams is unreachable",
+                "note": "The configuration list couldn't load. Check the "
+                        "instance is up and AIO_URL is right, then try again.",
+            }]
+        snapshot = data.get("snapshot")
+        if snapshot is not None and not snapshot.api_key_id:
+            return [{
+                "severity": "warning",
+                "title": "No AIOStreams API key",
+                "note": "Device sessions need an API key: open the "
+                        "configuration, go to Connect → API keys, add one "
+                        "named exactly aiopass and save.",
+                "link": _configure_url(snapshot) + "/?page=app",
+                "link_text": "open the configuration",
+            }]
+        return []
 
-        A rejected credential gets its own degraded Operator page (fix
-        AIO_CREDENTIAL); other upstream failures keep the generic 503 page."""
+    async def _operator_page_data(request: Request, identity) -> dict | Response:
+        """Shared pre-work for the operator-only tabs: cards + config issues.
+        Upstream failures degrade the page (issues card) instead of erroring."""
         data = await _cards_data(identity)
         if not data["is_owner"]:
             return render(request, "forbidden.html", status=403)
-        if data["profile_error"]:
-            if data["credential_error"]:
-                return render(request, "operator.html", user=identity.user,
-                              credential_error=True, profile_error=True)
-            return render(request, "error.html", title="AIOStreams unreachable",
-                          message="The configuration list couldn't load. Try again in a moment.",
-                          severity="warning", status=503)
+        data["issues"] = _issues_for(data)
         return data
 
     @app.get("/profiles", response_class=HTMLResponse)
@@ -679,7 +698,11 @@ def create_app(
         if isinstance(data, Response):
             return data
         data["profile_rows"] = _profile_rows(data)
-        data["configure_url"] = _configure_url(data["snapshot"])
+        data["configure_url"] = (
+            _configure_url(data["snapshot"])
+            if data["snapshot"] is not None
+            else (settings.public_url or settings.aio_url)
+        )
         return _page_with_flash(request, identity, "profiles.html", **data)
 
     def _operator_post(request: Request, identity) -> Response | None:
@@ -770,14 +793,17 @@ def create_app(
         if isinstance(data, Response):
             return data
         snapshot = data["snapshot"]
-        base = settings.public_url or snapshot.base_url or settings.aio_url
-        data["api_info"] = {
-            "instance": base,
-            "api_key": snapshot.api_key_name,
-            "profile_count": len(snapshot.profiles),
-            "version": snapshot.version,
-            "configure_url": _configure_url(snapshot),
-        }
+        if snapshot is not None:
+            base = settings.public_url or snapshot.base_url or settings.aio_url
+            data["api_info"] = {
+                "instance": base,
+                "api_key": snapshot.api_key_name,
+                "profile_count": len(snapshot.profiles),
+                "version": snapshot.version,
+                "configure_url": _configure_url(snapshot),
+            }
+        else:
+            data["api_info"] = None
         return render(request, "operator.html", user=identity.user, **data)
 
     @app.get("/partials/{name}")

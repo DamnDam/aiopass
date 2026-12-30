@@ -1,15 +1,22 @@
 {% extends "base.html" %}
 {% block title %}AIOPass — Operator{% endblock %}
 {% block content %}
-{% if credential_error %}
-<div class="card border-danger">
+{% if issues %}
+<div class="card border-{{ 'danger' if issues[0].severity == 'danger' else 'warning' }} mb-4">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2 text-danger">AIOStreams rejected the credential</h1>
-    <p class="mb-0">The configured <code>AIO_CREDENTIAL</code> (uuid:password) was refused.
-      Update it and restart AIOPass; everything on this page depends on it.</p>
+    <h1 class="h5 card-title mb-2">Configuration issues</h1>
+    <ul class="mb-0 ps-3">
+      {% for issue in issues %}
+      <li>
+        <span class="{{ 'text-danger' if issue.severity == 'danger' else 'text-warning' }}">{{ issue.title }}.</span>
+        <span class="text-body-secondary">{{ issue.note }}
+          {%- if issue.link %} <a href="{{ issue.link }}" target="_blank" rel="noopener">{{ issue.link_text }}</a>.{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
   </div>
 </div>
-{% else %}
+{% endif %}
 <div id="activity-slot">
   {% include "partials/activity.html" %}
 </div>
@@ -17,7 +24,6 @@
   {% include "partials/clients.html" %}
 </div>
 {% include "partials/operator_info.html" %}
-{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>

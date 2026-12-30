@@ -697,23 +697,21 @@ async def test_mapping_persists_across_restart(make_app, tmp_path):
 
 
 async def test_operator_without_profile_lands_on_operator_tab(make_app):
-    """No dedicated profile: the Operator tab is the operator's home."""
+    """No redirect for profile-less operators — the landing shows the toast."""
     app, _ = make_app({"PROFILE_MAP": ""})
     # damien matches no profile name, so automatch can't rescue the landing.
     damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
     async with client_for(app) as client:
         response = await client.get("/", headers=damien, follow_redirects=False)
-        assert response.status_code == 303
-        assert response.headers["location"] == "/operator"
-        operator_page = await client.get("/operator", headers=damien)
-    assert operator_page.status_code == 200
-    assert "Missing profile mappings" not in operator_page.text  # own card absent
+        assert response.status_code == 200
+        assert "No profile yet" in response.text
 
-    # An operator WITH a profile keeps the regular landing page.
+    # An operator WITH a profile keeps the regular landing page (no toast).
     app, _ = make_app()  # BASE_ENV maps alice→Alice
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS, follow_redirects=False)
     assert response.status_code == 200
+    assert "can't reach AIOStreams" not in response.text
 
 
 async def test_rejected_credential_is_its_own_operator_state(make_app):
@@ -1095,6 +1093,8 @@ async def test_upstream_rejects_credential_degrades_page(make_app):
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
     assert "Couldn't reach AIOStreams" in response.text
+    # Operators get a toast pointing at the Operator tab's issues card.
+    assert 'href="/operator">Operator page</a>' in response.text
 
 
 async def test_logs_never_contain_code_or_credential(make_app, caplog):

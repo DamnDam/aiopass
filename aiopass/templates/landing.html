@@ -1,6 +1,14 @@
 {% extends "base.html" %}
 {% block title %}AIOPass — Home{% endblock %}
 {% block content %}
+{% if profile_error %}
+<div class="alert alert-warning alert-dismissible fade show" role="alert">
+  AIOPass can't reach AIOStreams right now.
+  {%- if is_owner %} Check the <a href="/operator">Operator page</a> for details and fixes.
+  {%- else %} Try again in a moment.{% endif %}
+  <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
 <div class="card mb-4">
   <div class="card-body">
     <h1 class="h5 card-title mb-2">Your profile</h1>

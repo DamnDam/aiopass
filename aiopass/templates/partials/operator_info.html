@@ -1,7 +1,8 @@
 {# Operator: AIOStreams API info. #}
+{% if api_info %}
 <div class="row gx-4 mt-4">
-  <div class="col-lg-6">
-    <div class="card h-100">
+  <div class="col-12">
+    <div class="card">
       <div class="card-body">
         <div class="d-flex align-items-center justify-content-between mb-2">
           <h1 class="h5 card-title mb-0">AIOStreams</h1>
@@ -19,10 +20,7 @@
               {% if api_info.api_key %}
                 {{ api_info.api_key }} <span class="badge text-bg-success">active</span>
               {% else %}
-                <span class="badge text-bg-warning">none</span> — device sessions need an API key:
-                <a href="{{ api_info.configure_url }}/?page=app" target="_blank" rel="noopener">open the configuration</a>,
-                go to <strong>Connect → API keys</strong>, add one named exactly
-                <code>aiopass</code> and save.
+                <span class="badge text-bg-warning">none</span>
               {% endif %}
             </td>
           </tr>
@@ -36,3 +34,4 @@
     </div>
   </div>
 </div>
+{% endif %}

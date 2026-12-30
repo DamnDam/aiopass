@@ -14,7 +14,22 @@
         <td>{{ e.user }}</td>
         <td>{{ e.profile or "—" }}</td>
         <td>{{ e.device or "—" }}</td>
-        <td><span class="badge text-bg-{{ 'success' if e.result == 'approved' else 'secondary' }}">{{ e.result }}</span></td>
+        {% set badge = {
+          "approved": "success",
+          "invalid-code": "warning",
+          "no-profile": "warning",
+          "rate-limited": "warning",
+          "pin-protected": "danger",
+          "profile-locked": "danger",
+          "credential-rejected": "danger",
+          "upstream-rate-limited": "danger",
+          "upstream-unavailable": "danger",
+          "mapping-added": "primary",
+          "mapping-removed": "primary",
+          "auto-matched": "primary",
+          "unmatched-removed": "secondary",
+        }.get(e.result, "secondary") %}
+        <td><span class="badge text-bg-{{ badge }}">{{ e.result }}</span></td>
         {% if is_owner %}<td>{{ e.ip }}</td>{% endif %}
       </tr>
       {% endfor %}

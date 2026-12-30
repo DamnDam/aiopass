@@ -6,9 +6,7 @@ The operator self-hosts AIOStreams and shares profiles with their users — each
 
 Access is gated by **forward auth** on your reverse proxy: AIOPass only serves users whose proxy asserts an identity header and whose groups include the allowed one.
 
-The pages are themed after AIOStreams (near-black, Inter, violet brand) and
-split behind a sidebar: Home, Devices, Activity — and for the operator,
-Clients and Operator.
+![AIOPass home page](docs/screenshot.png)
 
 - **Home** — the profile the visitor's devices will get (resolved from `PROFILE_MAP`/their username; unmapped users get a warning naming only their own account, never other profiles), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app** (resolved from AIOStreams' own `BASE_URL` via its public status endpoint; `PUBLIC_URL` overrides), and the Jellyfin-compatible alternatives.
 - **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. The operator sees every device plus a profile dropdown to filter by. Refreshes every 30 s.
