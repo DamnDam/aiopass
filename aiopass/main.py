@@ -711,6 +711,11 @@ def create_app(
             return render(request, "forbidden.html", status=403)
         return None
 
+    def _request_csrf(request: Request) -> str:
+        """The browser's CSRF token, for re-rendering form-bearing fragments
+        (the Profiles tab's async refresh must keep the forms working)."""
+        return request.cookies.get(CSRF_COOKIE) or ""
+
     async def _mapping_csrf_ok(request: Request, form) -> bool:
         token = str(form.get("csrf") or "")
         cookie = request.cookies.get(CSRF_COOKIE) or ""
@@ -724,6 +729,9 @@ def create_app(
             return denied
         form = await request.form()
         if not await _mapping_csrf_ok(request, form):
+            logger.warning(
+                "403 csrf-mismatch: user=%s ip=%s", identity.user, identity.ip
+            )
             return render(request, "error.html", status=403, title="Session expired",
                           message="Open the Profiles page and submit the form again.",
                           severity="warning")
@@ -764,6 +772,9 @@ def create_app(
             return denied
         form = await request.form()
         if not await _mapping_csrf_ok(request, form):
+            logger.warning(
+                "403 csrf-mismatch: user=%s ip=%s", identity.user, identity.ip
+            )
             return render(request, "error.html", status=403, title="Session expired",
                           message="Open the Profiles page and submit the form again.",
                           severity="warning")
@@ -818,7 +829,8 @@ def create_app(
                 return Response(status_code=503)
             if not data["is_owner"]:
                 return render(request, "forbidden.html", status=403)
-            return render(request, f"partials/{name}.html", user=identity.user, **data)
+            return render(request, f"partials/{name}.html", user=identity.user,
+                          csrf=_request_csrf(request), **data)
         data = await _cards_data(identity)
         if data["profile_error"]:
             # Upstream unreachable: the browser keeps the cards it already has.
