@@ -6,12 +6,31 @@
 <div class="card mt-4 border-warning">
   <div class="card-body">
     <h1 class="h5 card-title mb-1">Missing profile mappings</h1>
-    <p class="text-body-secondary small mb-2">Users who opened AIOPass without a mapping. Add them to <code>PROFILE_MAP</code>.</p>
+    <p class="text-body-secondary small mb-2">
+      Users who opened AIOPass without a mapping. Pick a profile to map them
+      — the table above and this card reload with the mapping in place.
+    </p>
     <table class="table table-sm align-middle mb-0">
       <thead><tr><th>User</th><th>Last seen</th><th>IP</th><th class="w-auto">Map to</th></tr></thead>
       <tbody>
       {% for m in missing_users %}
-      <tr><td>{{ m.user }}</td><td>{{ m.when }}</td><td>{{ m.ip }}</td></tr>
+      <tr>
+        <td>{{ m.user }}</td>
+        <td>{{ m.when }}</td>
+        <td>{{ m.ip }}</td>
+        <td>
+          <form method="post" action="/profiles/add">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="user" value="{{ m.user }}">
+            <select class="form-select form-select-sm map-select" name="profile"
+                    aria-label="Map {{ m.user }}">
+              <option value="" selected>Map…</option>
+              {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+              <option value="__create__">Create a new profile…</option>
+            </select>
+          </form>
+        </td>
+      </tr>
       {% endfor %}
       </tbody>
     </table>

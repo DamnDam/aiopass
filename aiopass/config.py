@@ -97,7 +97,7 @@ class Settings:
     remote_user_headers: tuple[str, ...]
     remote_groups_headers: tuple[str, ...]
     operator_group: str  # forward-auth group whose members get operator powers
-    profile_map: dict[str, str]
+    profile_map: dict[str, str]  # seeds the persisted mapping (mapping.db)
     logout_url: str  # optional auth-server logout link shown in the sidebar
     public_url: str  # optional AIOStreams address shown on the landing page
     user_rate_limit: int  # approvals per user per minute

@@ -251,9 +251,11 @@ def make_app():
         env_overrides: dict[str, str] | None = None,
         *,
         audit_path: str | None = None,
+        mapping_path: str | None = None,
         **stub_kwargs,
     ) -> tuple[Any, UpstreamStub]:
         from aiopass.audit import AuditLog
+        from aiopass.mapping import MappingStore
 
         env = {**BASE_ENV, **(env_overrides or {})}
         stub = UpstreamStub(**stub_kwargs)
@@ -266,7 +268,8 @@ def make_app():
             transport=transport,
         )
         audit = AuditLog(audit_path) if audit_path else AuditLog(None)
-        return create_app(settings, upstream=upstream, audit=audit), stub
+        mapping = MappingStore(mapping_path or ":memory:", seed=settings.profile_map)
+        return create_app(settings, upstream=upstream, audit=audit, mapping=mapping), stub
 
     return _make
 

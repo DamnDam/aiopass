@@ -30,6 +30,7 @@ from . import __version__
 from .audit import AuditLog
 from .authz import Forbidden, require_bridge_access
 from .config import Settings
+from .mapping import MappingStore
 from .ratelimit import SlidingWindowLimiter
 from .upstream import (
     AIOStreamsClient,
@@ -128,6 +129,26 @@ def _flash_context(payload: dict) -> dict:
             "text": "AIOStreams asked the bridge to slow down. "
             "Wait a few seconds and try again.",
         }
+    if kind == "mapping_added":
+        return {
+            "severity": "success",
+            "text": f"Mapped {profile or 'the user'} to {device or 'the profile'}.",
+        }
+    if kind == "mapping_removed":
+        return {
+            "severity": "success",
+            "text": f"Removed the mapping for {profile or 'the user'}.",
+        }
+    if kind == "unmatched_removed":
+        return {
+            "severity": "success",
+            "text": f"Dismissed the unmatched user {profile or ''}.",
+        }
+    if kind == "mapping_bad_profile":
+        return {
+            "severity": "danger",
+            "text": "That profile doesn't exist in AIOStreams.",
+        }
     return {
         "severity": "danger",
         "text": "The bridge couldn't complete the request. Try again in a moment; "
@@ -176,15 +197,18 @@ def _failure_flash(exc: UpstreamError) -> tuple[dict, str]:
 
 
 AUDIT_PATH = "/data/audit.jsonl"  # forced: the audit always persists to the volume
+MAPPING_DB_PATH = "/data/mapping.db"  # forced: mappings live on the volume too
 
 
 def _require_data_mount() -> None:
-    """Refuse to start unless /data is a mountpoint: the audit always
-    persists there, and without a volume it would silently live in RAM."""
+    """Refuse to start unless /data is a mountpoint: the audit trail and
+    the mapping database always persist there, and without a volume they
+    would silently live in RAM."""
     if not os.path.ismount("/data"):
         raise RuntimeError(
-            "/data is not a mountpoint — the audit trail must be persisted. "
-            "Mount a volume there (compose.yaml does) or a tmpfs for RAM-only"
+            "/data is not a mountpoint — the audit trail and the mapping "
+            "database must be persisted. Mount a volume there (compose.yaml "
+            "does) or a tmpfs for RAM-only"
         )
 
 
@@ -192,11 +216,15 @@ def create_app(
     settings: Settings | None = None,
     upstream: AIOStreamsClient | None = None,
     audit: AuditLog | None = None,
+    mapping: MappingStore | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     if audit is None:
         _require_data_mount()
         audit = AuditLog(AUDIT_PATH)
+    if mapping is None:
+        _require_data_mount()
+        mapping = MappingStore(MAPPING_DB_PATH, seed=settings.profile_map)
     owns_upstream = upstream is None
     upstream = upstream or AIOStreamsClient(
         settings.aio_url, settings.aio_credential, settings.upstream_timeout
@@ -251,6 +279,39 @@ def create_app(
         """Operators are named by the forward-auth group, not by profile."""
         return bool(settings.operator_group) and settings.operator_group in identity.groups
 
+    def _resolve_mapping(identity, snapshot) -> str:
+        """The profile name to resolve this user against.
+
+        The persisted mapping wins. Without one, the user's own name is
+        tried case-insensitively against the profile names: a match is
+        persisted (automatch, audited); a miss is remembered in the
+        unmatched table instead of being re-derived from the audit log.
+        """
+        mapped = mapping.get(identity.user)
+        if mapped is not None:
+            return mapped
+        match = next(
+            (
+                p.name
+                for p in snapshot.profiles
+                if p.id and p.name and p.name.casefold() == identity.user.casefold()
+            ),
+            None,
+        )
+        if match is not None:
+            mapping.set(identity.user, match, "auto")
+            mapping.discard_unmatched(identity.user)
+            audit.record(
+                user=identity.user, ip=identity.ip, result="auto-matched", profile=match
+            )
+            logger.info(
+                "user=%s ip=%s result=auto-matched profile=%s", identity.user, identity.ip, match
+            )
+            return match
+        if not _is_operator(identity):
+            mapping.record_unmatched(identity.user, identity.ip)
+        return identity.user
+
     def _nav_items(path: str, is_owner: bool) -> list[dict]:
         items = [
             ("Home", "/", "home"),
@@ -282,8 +343,8 @@ def create_app(
             request=request, name=name, context=context, status_code=status
         )
 
-    def redirect_with_flash(payload: dict, identity):
-        response = RedirectResponse("/", status_code=303)
+    def redirect_with_flash(payload: dict, identity, path: str = "/"):
+        response = RedirectResponse(path, status_code=303)
         response.set_cookie(
             FLASH_COOKIE,
             _seal_flash(payload, settings.csrf_secret),
@@ -306,6 +367,7 @@ def create_app(
         "credential": 502,
         "upstream_rate_limited": 429,
         "upstream": 503,
+        "mapping_bad_profile": 404,
     }
 
     def json_flash(payload: dict, identity) -> Response:
@@ -374,11 +436,12 @@ def create_app(
         owner_name = ""
         profile_names: list[str] = []
         profile_error = False
-        wanted = settings.profile_map.get(identity.user, identity.user)
+        wanted = identity.user
         is_owner = _is_operator(identity)
         try:
             async with upstream_gate:
                 snapshot = await upstream.config_snapshot()
+            wanted = _resolve_mapping(identity, snapshot)
             profile = find_profile(snapshot.profiles, wanted)
             devices_visible = profile is not None or is_owner
             # The operator's profile may be anything; the owner profile's
@@ -488,36 +551,30 @@ def create_app(
                 ),
                 "missing_users": [
                     {
-                        "user": event["user"],
-                        "ip": event["ip"],
-                        "when": datetime.fromtimestamp(event["ts"], tz=UTC).strftime(
+                        "user": u["user"],
+                        "ip": u["ip"],
+                        "when": datetime.fromtimestamp(u["last_seen"], tz=UTC).strftime(
                             "%Y-%m-%d %H:%M UTC"
                         ),
                     }
-                    for event in (audit.missing_mappings() if is_owner else [])[:10]
+                    for u in mapping.unmatched()[:10]
                 ],
             }
 
     _NO_PROFILE_COOLDOWN = 600.0  # one audit row per user per 10 minutes
     _no_profile_seen: dict[str, float] = {}
 
-    def _landing_response(request: Request, identity, data: dict) -> Response:
+    def _page_with_flash(
+        request: Request, identity, template: str, status: int = 200, **data
+    ) -> Response:
+        """Render a page that may show a one-shot flash banner and needs a
+        CSRF token (the landing form and the Profiles tab both do)."""
         flash_payload = _open_flash(request, settings.csrf_secret)
         flash_ctx = _flash_context(flash_payload) if flash_payload else None
-        # Operators know what a missing mapping means; don't audit their visits.
-        if data["profile"] is None and not data["profile_error"] and not data["is_owner"]:
-            now = time.time()
-            last = _no_profile_seen.get(identity.user, 0.0)
-            if now - last > _NO_PROFILE_COOLDOWN:
-                _no_profile_seen[identity.user] = now
-                audit.record(user=identity.user, ip=identity.ip, result="no-profile")
-                logger.info(
-                    "user=%s ip=%s result=profile-missing", identity.user, identity.ip
-                )
         token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
         response = render(
             request,
-            "landing.html",
+            template,
             user=identity.user,
             csrf=token,
             flash=flash_ctx,
@@ -535,6 +592,19 @@ def create_app(
         if flash_payload:
             response.delete_cookie(FLASH_COOKIE, path="/")
         return response
+
+    def _landing_response(request: Request, identity, data: dict) -> Response:
+        # Operators know what a missing mapping means; don't audit their visits.
+        if data["profile"] is None and not data["profile_error"] and not data["is_owner"]:
+            now = time.time()
+            last = _no_profile_seen.get(identity.user, 0.0)
+            if now - last > _NO_PROFILE_COOLDOWN:
+                _no_profile_seen[identity.user] = now
+                audit.record(user=identity.user, ip=identity.ip, result="no-profile")
+                logger.info(
+                    "user=%s ip=%s result=profile-missing", identity.user, identity.ip
+                )
+        return _page_with_flash(request, identity, "landing.html", **data)
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> Response:
@@ -578,32 +648,18 @@ def create_app(
         )
 
     def _profile_rows(data: dict) -> list[dict]:
-        """One row per profile: which user maps to it, plus a warning when
-        the pairing is one-sided — a profile nobody maps, or a user whose
-        mapping doesn't resolve (visits recorded in the audit)."""
-        snapshot = data["snapshot"]
-        rows: list[dict] = []
-        mapped_lc = {v.casefold(): u for u, v in settings.profile_map.items()}
-        for p in snapshot.profiles:
-            row = {"profile": p.name or "@default", "user": None, "missing": False}
-            key = p.name.casefold() if p.id else "@default"
-            user = mapped_lc.get(key)
-            if user is None:
-                row["missing"] = bool(p.id)  # owner profile is always wanted
-                rows.append(row)
-                continue
-            row["user"] = user
-            rows.append(row)
-        # Users whose mapping doesn't resolve: they opened AIOPass (audit) but
-        # resolve to nothing — include them as their own warning row.
-        for m in data.get("missing_users", []):
-            if next((r for r in rows if r["user"] == m["user"]), None) is None:
-                rows.append({"profile": None, "user": m["user"], "missing": True})
-        return rows
+        """One row per mapped user. Unmatched users live in the missing
+        mappings card instead; profiles nobody maps to are not listed."""
+        return [
+            {"user": user, "profile": profile}
+            for user, profile in sorted(mapping.all().items())
+        ]
 
-    @app.get("/profiles", response_class=HTMLResponse)
-    async def profiles_page(request: Request) -> Response:
-        identity = require_bridge_access(request, settings)
+    async def _operator_page_data(request: Request, identity) -> dict | Response:
+        """Shared pre-work for the operator-only tabs: cards, 503/403 pages.
+
+        A rejected credential gets its own degraded Operator page (fix
+        AIO_CREDENTIAL); other upstream failures keep the generic 503 page."""
         data = await _cards_data(identity)
         if not data["is_owner"]:
             return render(request, "forbidden.html", status=403)
@@ -614,20 +670,105 @@ def create_app(
             return render(request, "error.html", title="AIOStreams unreachable",
                           message="The configuration list couldn't load. Try again in a moment.",
                           severity="warning", status=503)
+        return data
+
+    @app.get("/profiles", response_class=HTMLResponse)
+    async def profiles_page(request: Request) -> Response:
+        identity = require_bridge_access(request, settings)
+        data = await _operator_page_data(request, identity)
+        if isinstance(data, Response):
+            return data
         data["profile_rows"] = _profile_rows(data)
         data["configure_url"] = _configure_url(data["snapshot"])
-        return render(request, "profiles.html", user=identity.user, **data)
+        return _page_with_flash(request, identity, "profiles.html", **data)
+
+    def _operator_post(request: Request, identity) -> Response | None:
+        """Gate for mapping edits: operator group + CSRF, 403 page otherwise."""
+        if not _is_operator(identity):
+            return render(request, "forbidden.html", status=403)
+        return None
+
+    async def _mapping_csrf_ok(request: Request, form) -> bool:
+        token = str(form.get("csrf") or "")
+        cookie = request.cookies.get(CSRF_COOKIE) or ""
+        return bool(token) and bool(cookie) and hmac.compare_digest(token, cookie)
+
+    @app.post("/profiles/add", response_class=HTMLResponse)
+    async def profiles_add(request: Request) -> Response:
+        identity = require_bridge_access(request, settings)
+        denied = _operator_post(request, identity)
+        if denied is not None:
+            return denied
+        form = await request.form()
+        if not await _mapping_csrf_ok(request, form):
+            return render(request, "error.html", status=403, title="Session expired",
+                          message="Open the Profiles page and submit the form again.",
+                          severity="warning")
+        user = str(form.get("user") or "").strip()
+        profile_name = str(form.get("profile") or "").strip()
+        if not user or not profile_name:
+            return RedirectResponse("/profiles", status_code=303)
+        async with upstream_gate:
+            try:
+                snapshot = await upstream.config_snapshot()
+            except UpstreamError:
+                return RedirectResponse("/profiles", status_code=303)
+        match = find_profile(snapshot.profiles, profile_name)
+        if match is None:
+            return redirect_with_flash(
+                {"kind": "mapping_bad_profile"}, identity, path="/profiles"
+            )
+        mapping.set(user, match.name, "manual")
+        mapping.discard_unmatched(user)
+        audit.record(
+            user=user, ip=identity.ip, result="mapping-added", profile=match.name
+        )
+        logger.info(
+            "user=%s mapped=%s profile=%s ip=%s result=mapping-added",
+            user, identity.user, match.name, identity.ip,
+        )
+        return redirect_with_flash(
+            {"kind": "mapping_added", "profile": user, "device": match.name},
+            identity,
+            path="/profiles",
+        )
+
+    @app.post("/profiles/remove", response_class=HTMLResponse)
+    async def profiles_remove(request: Request) -> Response:
+        identity = require_bridge_access(request, settings)
+        denied = _operator_post(request, identity)
+        if denied is not None:
+            return denied
+        form = await request.form()
+        if not await _mapping_csrf_ok(request, form):
+            return render(request, "error.html", status=403, title="Session expired",
+                          message="Open the Profiles page and submit the form again.",
+                          severity="warning")
+        user = str(form.get("user") or "").strip()
+        if mapping.remove(user):
+            audit.record(user=user, ip=identity.ip, result="mapping-removed")
+            logger.info(
+                "user=%s mapped=%s ip=%s result=mapping-removed", user, identity.user, identity.ip
+            )
+            return redirect_with_flash(
+                {"kind": "mapping_removed", "profile": user}, identity, path="/profiles"
+            )
+        if mapping.discard_unmatched(user):
+            audit.record(user=user, ip=identity.ip, result="unmatched-removed")
+            logger.info(
+                "user=%s mapped=%s ip=%s result=unmatched-removed", user, identity.user, identity.ip
+            )
+            return redirect_with_flash(
+                {"kind": "unmatched_removed", "profile": user}, identity, path="/profiles"
+            )
+        return RedirectResponse("/profiles", status_code=303)
 
     @app.get("/operator", response_class=HTMLResponse)
     async def operator_page(request: Request) -> Response:
         identity = require_bridge_access(request, settings)
-        data = await _cards_data(identity)
-        if data["profile_error"]:
-            return render(request, "error.html", title="AIOStreams unreachable",
-                          message="The configuration list couldn't load. Try again in a moment.",
-                          severity="warning", status=503)
-        if not data["is_owner"]:
-            return render(request, "forbidden.html", status=403)
+        data = await _operator_page_data(request, identity)
+        if isinstance(data, Response):
+            return data
         snapshot = data["snapshot"]
         base = settings.public_url or snapshot.base_url or settings.aio_url
         data["api_info"] = {
@@ -712,11 +853,10 @@ def create_app(
             audit.record(user=identity.user, ip=identity.ip, result="invalid-code")
             return finish({"kind": "bad_format"})
 
-        wanted = settings.profile_map.get(identity.user, identity.user)
-
         async with upstream_gate:
             try:
                 snapshot = await upstream.config_snapshot()
+                wanted = _resolve_mapping(identity, snapshot)
                 profile = find_profile(snapshot.profiles, wanted)
                 if target_name:
                     # Only an operator (a member of the operator group) may

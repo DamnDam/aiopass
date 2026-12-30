@@ -14,6 +14,7 @@ services:
       ALLOWED_GROUP: family
       OPERATOR_GROUP: admins
       # Optional: auth username -> AIOStreams profile name (default: username)
+      # PROFILE_MAP seeds the persisted mapping; edit it in the Profiles tab
       # PROFILE_MAP: alice=Alice,bob=Samantha
       TRUSTED_PROXY_CIDR: 172.20.0.0/16
     secrets:

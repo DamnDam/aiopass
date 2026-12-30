@@ -81,15 +81,6 @@ class AuditLog:
         ]
         return list(reversed(selected[-limit:]))
 
-    def missing_mappings(self) -> list[dict]:
-        """Users that hit the dashboard without a profile mapping, once each,
-        newest first — the operator's to-do list."""
-        latest: dict[str, dict] = {}
-        for event in self._events:
-            if event["result"] == "no-profile":
-                latest[event["user"]] = event
-        return sorted(latest.values(), key=lambda e: e["ts"], reverse=True)
-
     def _load(self) -> None:
         if not self._path:
             return

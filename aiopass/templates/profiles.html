@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}AIOPass — Profiles{% endblock %}
 {% block content %}
-{% include "partials/profiles.html" %}
+<div id="live-cards">
+  {% include "partials/profiles_tab.html" %}
+</div>
 {% endblock %}
 {% block scripts %}
 <script>

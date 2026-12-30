@@ -256,7 +256,7 @@ async def test_refresh_endpoint_returns_cards_fragment(make_app):
     assert ">bob<" not in mine.text
 
     # Owner sees every user's attempts (bob's attempt in the owner's app).
-    app2, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    app2, _ = make_app({"PROFILE_MAP": "alice=Alice"})
     bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
     async with client_for(app2) as other:
         await other.get("/", headers=bob_headers)
@@ -328,7 +328,7 @@ async def test_dashboard_wires_periodic_and_click_refresh(make_app):
 
 
 async def test_owner_can_approve_for_another_profile(make_app):
-    app, stub = make_app({"PROFILE_MAP": "alice=@default"})
+    app, stub = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
         token = await get_csrf(client)
         response = await client.post(
@@ -386,7 +386,7 @@ async def test_operator_visits_are_not_audited_as_missing(make_app):
 
 async def test_default_mapping_alone_grants_no_powers(make_app):
     """Without the operator group, an @default mapping is just a profile."""
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
         token = await get_csrf(client)
         response = await client.post(
@@ -400,7 +400,7 @@ async def test_default_mapping_alone_grants_no_powers(make_app):
 
 
 async def test_owner_target_unknown_profile(make_app):
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
         token = await get_csrf(client)
         response = await client.post(
@@ -425,22 +425,28 @@ async def test_xhr_no_profile_is_404_not_200(make_app):
 
 
 async def test_missing_mapping_audited_once_and_listed_for_owner(make_app):
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
-    bob_headers = {"Remote-User": "carl", "Remote-Groups": "family"}
-    async with client_for(app) as bob:
-        await bob.get("/", headers=bob_headers)
-        await bob.get("/", headers=bob_headers)  # cooldown: still one event
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
+    carl_headers = {"Remote-User": "carl", "Remote-Groups": "family"}
+    async with client_for(app) as carl_client:
+        await carl_client.get("/", headers=carl_headers)
+        await carl_client.get("/", headers=carl_headers)  # cooldown: still one event
     async with client_for(app) as owner:
-        view = await owner.get("/operator", headers=BRIDGE_HEADERS)
+        view = await owner.get("/profiles", headers=BRIDGE_HEADERS)
+        operator_view = await owner.get("/operator", headers=BRIDGE_HEADERS)
     assert "Missing profile mappings" in view.text
-    assert ">carl<" in view.text
-    # Exactly one row despite two visits: count the bob rows in the table.
+    # Exactly one row despite two visits, with a per-user map dropdown.
     section = view.text.split("Missing profile mappings", 1)[1]
-    assert section.count(">carl<") == 1
+    assert section.count('value="carl"') == 1
+    assert section.count("Map…") == 1
+    assert section.count("<option") > 1  # profile choices follow the placeholder
+    # The map dropdown also offers the create-a-profile escape hatch.
+    assert 'value="__create__"' in section
+    # …and the card moved off the operator page.
+    assert "Missing profile mappings" not in operator_view.text
 
 
 async def test_mapped_users_are_not_listed(make_app):
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as owner:
         await owner.get("/", headers=BRIDGE_HEADERS)
         view = await owner.get("/operator", headers=BRIDGE_HEADERS)
@@ -470,7 +476,7 @@ async def test_public_url_falls_back_to_aio_url(make_app):
 
 
 async def test_operator_page_shows_config_and_version(make_app):
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
         response = await client.get("/operator", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
@@ -479,19 +485,29 @@ async def test_operator_page_shows_config_and_version(make_app):
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure"' in response.text
 
 
-async def test_profiles_page_maps_users(make_app):
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+async def test_profiles_page_lists_mapped_users(make_app):
+    app, _ = make_app()
     async with client_for(app) as client:
         response = await client.get("/profiles", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    # Owner row: @default resolved to its mapper. Bob (locked) and Samantha
-    # have no mapping — yellow "missing" in the User column.
+    # One row per mapped user: alice→Alice, ada→Samantha (seeded by env).
     import re
 
-    assert ">Profiles<" in response.text
-    assert re.search(r"<td>\s*@default\s*</td>\s*<td>\s*alice\s*</td>", response.text)
-    assert "Samantha" in response.text and ">missing</span>" in response.text
-    assert "Bob" in response.text
+    assert re.search(r"<td>\s*alice\s*</td>\s*<td>\s*Alice\s*</td>", response.text)
+    assert re.search(r"<td>\s*ada\s*</td>\s*<td>\s*Samantha\s*</td>", response.text)
+    # Profiles nobody maps to (Bob) are not listed anymore, and nothing is
+    # flagged missing while every mapped profile resolves.
+    import re as _re
+
+    assert _re.search(r"<td>\s*Bob\s*</td>", response.text) is None
+    assert ">missing</span>" not in response.text
+    # Editing UI: a trash button per row and an add row with a profile
+    # dropdown of every AIOStreams profile.
+    assert response.text.count("/profiles/remove") == 2
+    assert 'action="/profiles/add"' in response.text
+    assert "<option value=\"Alice\">" in response.text
+    assert "<option value=\"Samantha\">" in response.text
+    assert "<option value=\"Bob\">" in response.text  # offered, though unmapped
     # A special dropdown value opens the configure app's profiles page.
     assert response.text.count("<option value=\"__create__\">Create a new profile…</option>") >= 1  # add row (+ missing card when it renders)
     assert 'window.open("https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure' in response.text
@@ -503,6 +519,212 @@ async def test_profiles_page_maps_users(make_app):
     assert 'onchange=' not in response.text  # inline handlers moved to the page script
     # Deep link into the configure app's profiles page, on the signed-in URL.
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=profiles"' in response.text
+
+
+async def test_automatch_persists_mapping_on_first_login(make_app):
+    """A user whose name matches a profile (any case) is mapped automatically."""
+    app, _ = make_app()
+    async with client_for(app) as client:
+        landing = await client.get(
+            "/", headers={"Remote-User": "samantha", "Remote-Groups": "family"}
+        )
+        activity = await client.get(
+            "/partials/activity", headers={"Remote-User": "samantha", "Remote-Groups": "family"}
+        )
+    assert "Samantha" in landing.text  # resolved to her profile by name
+    assert "auto-matched" in activity.text
+    # The automatch is a one-time event: a second login doesn't re-audit it.
+    async with client_for(app) as again:
+        again_activity = await again.get(
+            "/partials/activity", headers={"Remote-User": "samantha", "Remote-Groups": "family"}
+        )
+    assert again_activity.text.count("auto-matched") == 1
+
+
+async def test_failed_automatch_remembered_as_unmatched(make_app):
+    app, _ = make_app()
+    carl = {"Remote-User": "carl", "Remote-Groups": "family"}
+    async with client_for(app) as carl_client:
+        await carl_client.get("/", headers=carl)
+    async with client_for(app) as owner:
+        view = await owner.get("/profiles", headers=BRIDGE_HEADERS)
+        import re
+
+        # Unmatched users are not rows of the Profiles card anymore — they
+        # live in the missing mappings card with a per-user map dropdown.
+        profiles_section = view.text.split("Missing profile mappings", 1)[0]
+        assert re.search(r"<td>\s*carl\s*</td>", profiles_section) is None
+        assert 'value="carl"' in view.text
+        assert "Map…" in view.text
+
+
+async def test_operator_can_add_and_remove_mappings(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "carl", "profile": "Alice", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        import re
+
+        assert re.search(r"<td>\s*carl\s*</td>\s*<td>\s*Alice\s*</td>", view.text)
+        assert ">missing</span>" not in view.text  # no longer unmatched
+
+        # The mapping takes effect for the user's next login.
+        async with client_for(app) as carl_client:
+            landing = await carl_client.get(
+                "/", headers={"Remote-User": "carl", "Remote-Groups": "family"}
+            )
+            assert "Alice" in landing.text
+
+        # Removing it drops the row and emits the audit event.
+        token = await get_csrf(client)
+        removed = await client.post(
+            "/profiles/remove",
+            headers=BRIDGE_HEADERS,
+            data={"user": "carl", "csrf": token},
+            follow_redirects=False,
+        )
+        assert removed.status_code == 303
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert re.search(r"<td>\s*carl\s*</td>", view.text) is None
+        activity = await client.get("/partials/activity", headers=BRIDGE_HEADERS)
+        assert "mapping-added" in activity.text and "mapping-removed" in activity.text
+
+
+async def test_removing_unmatched_user_dismisses_it(make_app):
+    app, _ = make_app()
+    carl = {"Remote-User": "carl", "Remote-Groups": "family"}
+    async with client_for(app) as carl_client:
+        await carl_client.get("/", headers=carl)
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/profiles/remove",
+            headers=BRIDGE_HEADERS,
+            data={"user": "carl", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        # The flash banner mentions carl; a fresh load (banner consumed)
+        # proves he is gone: card empty and no mapped row remains.
+        clean = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert "carl" not in clean.text
+        activity = await client.get("/partials/activity", headers=BRIDGE_HEADERS)
+        assert "unmatched-removed" in activity.text
+
+
+async def test_add_mapping_rejects_unknown_profile(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "carl", "profile": "Ghost", "csrf": token},
+            follow_redirects=True,
+        )
+        assert "That profile doesn&#39;t exist in AIOStreams." in response.text
+        assert "alert-danger" in response.text  # an error, not a warning
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert "carl" not in view.text
+
+        # Empty fields never reach the upstream lookup: silent redirect.
+        empty = await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "", "profile": "", "csrf": token},
+            follow_redirects=False,
+        )
+        assert empty.status_code == 303
+        assert empty.headers["location"] == "/profiles"
+
+
+async def test_mapping_edits_are_operator_and_csrf_gated(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.post(
+            "/profiles/add",
+            headers=NON_OPERATOR_HEADERS,
+            data={"user": "carl", "profile": "Alice"},
+        )
+        assert response.status_code == 403
+        # Missing CSRF token on an operator post.
+        response = await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "carl", "profile": "Alice"},
+        )
+        assert response.status_code == 403
+    # And the mapping was never written.
+    async with client_for(app) as client:
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "carl" not in view.text
+
+
+async def test_mapping_persists_across_restart(make_app, tmp_path):
+    db = str(tmp_path / "mapping.db")
+    app, _ = make_app(mapping_path=db)
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "zoe", "profile": "Samantha", "csrf": token},
+            follow_redirects=False,
+        )
+    # A fresh process (new store on the same file) keeps the manual mapping…
+    app, _ = make_app(mapping_path=db)
+    async with client_for(app) as client:
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    import re
+
+    assert re.search(r"<td>\s*zoe\s*</td>\s*<td>\s*Samantha\s*</td>", view.text)
+
+    # …while an env change still updates rows that were only seeded.
+    app, _ = make_app({"PROFILE_MAP": "alice=Bob"}, mapping_path=db)
+    async with client_for(app) as client:
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert re.search(r"<td>\s*alice\s*</td>\s*<td>\s*Bob\s*</td>", view.text)
+    # The manual row survived the env change.
+    assert re.search(r"<td>\s*zoe\s*</td>\s*<td>\s*Samantha\s*</td>", view.text)
+
+
+async def test_operator_without_profile_lands_on_operator_tab(make_app):
+    """No dedicated profile: the Operator tab is the operator's home."""
+    app, _ = make_app({"PROFILE_MAP": ""})
+    # damien matches no profile name, so automatch can't rescue the landing.
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        response = await client.get("/", headers=damien, follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/operator"
+        operator_page = await client.get("/operator", headers=damien)
+    assert operator_page.status_code == 200
+    assert "Missing profile mappings" not in operator_page.text  # own card absent
+
+    # An operator WITH a profile keeps the regular landing page.
+    app, _ = make_app()  # BASE_ENV maps alice→Alice
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS, follow_redirects=False)
+    assert response.status_code == 200
+
+
+async def test_rejected_credential_is_its_own_operator_state(make_app):
+    app, stub = make_app(user_status=401)
+    async with client_for(app) as client:
+        response = await client.get("/operator", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    assert "AIOStreams rejected the credential" in response.text
+    assert "AIO_CREDENTIAL" in response.text
+    # Distinct from a missing API key, which stays its own badge on the card.
+    assert ">none<" not in response.text
 
 
 async def test_operator_page_is_owner_only(make_app):
@@ -584,7 +806,7 @@ async def test_no_api_key_shows_helper_message_only(make_app):
 
 
 async def test_owner_without_api_key_sees_client_list(make_app):
-    app, stub = make_app({"PROFILE_MAP": "alice=@default"}, api_keys=[])
+    app, stub = make_app({"PROFILE_MAP": "alice=Alice"}, api_keys=[])
     async with client_for(app) as client:
         devices = await client.get("/devices", headers=BRIDGE_HEADERS)
         operator = await client.get("/operator", headers=BRIDGE_HEADERS)
@@ -708,7 +930,7 @@ async def test_profile_missing_on_dashboard(make_app):
 
 
 async def test_owner_gets_profile_dropdown(make_app):
-    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
         response = await client.get("/devices", headers=BRIDGE_HEADERS)
     assert "profile-filter" in response.text

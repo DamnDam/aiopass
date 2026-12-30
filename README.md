@@ -26,7 +26,9 @@ Clients and Operator.
    AIOPass looks the profile up and asks AIOStreams to approve the code for
    it — the device is signed in with that profile's watch history.
 
-The profile is resolved server-side from `PROFILE_MAP` or the username if
+The profile is resolved server-side from the persisted mapping (see the
+Profiles tab) — `PROFILE_MAP` seeds it, and a first login matching a profile
+name is mapped automatically — or the username if
 unmapped, so a user can only approve a code on their own profile. The one
 exception is the operator (a member of `OPERATOR_GROUP`), who can pick any
 profile from a dropdown in the form to approve someone else's device.
@@ -127,7 +129,7 @@ start without it.
 | `TRUSTED_PROXY_CIDR` | yes | Comma-separated CIDRs of the reverse proxy network; requests from anywhere else are 403 |
 | `REMOTE_USER_HEADER` | no | Forward-auth user header(s) to read, comma-separated, first present wins. Default `Remote-User` |
 | `REMOTE_GROUPS_HEADER` | no | Forward-auth groups header(s). Default `Remote-Groups` (space- or comma-separated values both parse) |
-| `PROFILE_MAP` | no | Comma-separated `user=profile-name` overrides; default is username = profile name (case-insensitive) |
+| `PROFILE_MAP` | no | Seeds the persisted `user=profile-name` mapping in `/data/mapping.db` (edit it in the Profiles tab afterwards; a first login matching a profile name maps itself) |
 | `LOGOUT_URL` | no | Renders a "Sign out" link in the sidebar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
 | `PUBLIC_URL` | no | Overrides the server address shown on the Home page. By default it's resolved from AIOStreams' own `BASE_URL` (public status endpoint); the last resort is the configured `AIO_URL` |
 | `RATE_LIMIT_USER_PER_MINUTE` | no | Per user, default 5 |

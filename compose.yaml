@@ -17,6 +17,7 @@ services:
       ALLOWED_GROUP: <allowed-group>
       OPERATOR_GROUP: <operator-group>
       # Optional: auth username -> AIOStreams profile name (default: username)
+      # PROFILE_MAP seeds the persisted mapping; edit it in the Profiles tab
       # PROFILE_MAP: alice=Alice,bob=Samantha
       TRUSTED_PROXY_CIDR: <proxy-network-cidr>
       # Optional overrides (defaults: 5 user/min, 30 IP/min)
