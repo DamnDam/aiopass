@@ -75,11 +75,37 @@
       {% else %}
       <p class="text-body-secondary mb-0">No devices have checked in yet.</p>
       {% endif %}
-    {% elif agents is not none %}
+    {% else %}
       <p class="text-body-secondary mb-0">Per-device sessions need an AIOStreams API key:
         create one named “aiopass” under <strong>Connect → API keys</strong> and save.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% if all_agents is not none %}
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-1">Recent clients</h1>
+    <p class="text-body-secondary small mb-2">AIOStreams keeps device sessions only while they're recent;
+      this client list is its durable record — per user agent, across all profiles.</p>
+    {% if all_agents %}
+    <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Client</th><th>First seen</th><th>Last seen</th><th>Requests</th></tr></thead>
+      <tbody>
+      {% for a in all_agents %}
+      <tr>
+        <td>{{ a.user_agent }}</td>
+        <td>{{ a.first_seen_rel }}</td>
+        <td>{{ a.last_seen_rel }}</td>
+        <td>{{ a.requests }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
     {% else %}
-    <p class="text-body-secondary mb-0">Sign in a device to see it here.</p>
+    <p class="text-body-secondary mb-0">No clients seen yet.</p>
     {% endif %}
   </div>
 </div>

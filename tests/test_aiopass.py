@@ -44,6 +44,7 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert "iPad" not in response.text  # Samantha's device stays hidden
     assert "Damien's Config" not in response.text  # config name never shown
     assert "AIOPass · build dev" in response.text  # footer (no build args locally)
+    assert "Apple TV" not in response.text  # the clients card is owner-only
 
 
 async def test_unmapped_user_sees_no_devices_card(make_app):
@@ -72,11 +73,20 @@ async def test_no_api_key_shows_helper_message_only(make_app):
     app, stub = make_app(api_keys=[])
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
-    # No configuration-wide data leaks when no key exists.
+    # A non-owner gets no configuration-wide data without a key.
     assert "Swiftfin/1.0 (Apple TV)" not in response.text
     assert "API key" in response.text  # the helper message
     assert stub.calls_to("/jellyfin/Sessions") == []
     assert stub.calls_to("/api/v1/user/client-agents") == []
+
+
+async def test_owner_without_api_key_sees_client_list(make_app):
+    app, stub = make_app({"PROFILE_MAP": "alice=@default"}, api_keys=[])
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "API key" in response.text  # still nudged to create one
+    assert "Swiftfin/1.0 (Apple TV)" in response.text  # durable client list
+    assert stub.calls_to("/jellyfin/Sessions") == []
 
 
 async def test_missing_identity_headers_403(make_app):
@@ -208,6 +218,9 @@ async def test_owner_gets_profile_dropdown(make_app):
     # their profile from the Capabilities registry.
     assert "Family Tablet" in response.text
     assert 'data-profile="Samantha"' in response.text
+    # The owner also gets the durable client list (per user agent).
+    assert "Swiftfin/1.0 (Apple TV)" in response.text
+    assert "Recent clients" in response.text
     # The owner's own devices are keyed to the @default stub, config name hidden;
     # the filter starts on the signed-in profile, not "All profiles".
     assert 'data-profile="@default"' in response.text

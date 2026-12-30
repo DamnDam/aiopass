@@ -19,6 +19,7 @@ OWNER_ID = ""
 # PROFILE_MAP value that targets the configuration's own (default) profile.
 OWNER_SENTINEL = "@default"
 USER_PATH = "/api/v1/user"
+CLIENT_AGENTS_PATH = "/api/v1/user/client-agents"
 API_KEY_TOKEN_PATH = "/api/v1/jellyfin/api-keys/token"
 SESSIONS_PATH = "/jellyfin/Sessions"
 PREFERRED_KEY_NAME = "aiopass"
@@ -70,6 +71,14 @@ class Device:
     name: str
     app: str
     version: str
+
+
+@dataclass(frozen=True)
+class ClientAgent:
+    user_agent: str
+    first_seen: int  # epoch ms, as reported
+    last_seen: int
+    requests: int
 
 
 @dataclass(frozen=True)
@@ -247,6 +256,43 @@ class AIOStreamsClient:
             )
             return merged
         raise UpstreamUnavailable("sessions call did not answer")
+
+    async def client_agents(self) -> list[ClientAgent]:
+        """User agents ever seen on this configuration's stream/catalog requests.
+
+        The durable device record: watch sessions are pruned after hours, and
+        device tokens are stateless, so this is all AIOStreams retains.
+        """
+        try:
+            response = await self._client.get(
+                CLIENT_AGENTS_PATH, headers={"Authorization": self._auth}
+            )
+        except httpx.HTTPError as exc:
+            raise UpstreamUnavailable(f"client-agents call failed: {exc}") from exc
+        if response.status_code == 401:
+            raise UpstreamRejectedCredential("AIOStreams rejected the owner credential")
+        if response.status_code != 200:
+            raise UpstreamUnavailable(f"client-agents -> HTTP {response.status_code}")
+        try:
+            body = response.json()
+            raw = body["data"]
+            if not isinstance(raw, list):
+                raise TypeError("client agents is not a list")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise UpstreamUnavailable(f"unexpected client-agents body: {exc!r}") from exc
+        agents: list[ClientAgent] = []
+        for agent in raw:
+            if not isinstance(agent, dict):
+                continue
+            agents.append(
+                ClientAgent(
+                    user_agent=str(agent.get("userAgent") or "?"),
+                    first_seen=int(agent.get("firstSeen") or 0),
+                    last_seen=int(agent.get("lastSeen") or 0),
+                    requests=int(agent.get("requests") or 0),
+                )
+            )
+        return agents
 
     @staticmethod
     def _merge_sessions(

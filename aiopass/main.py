@@ -279,6 +279,22 @@ def create_app(
             profile_names = sorted(
                 {p.name for p in snapshot.profiles if p.id and p.name}
             ) if is_owner else []
+            agents = None  # owner-only durable client list
+            if is_owner:
+                try:
+                    async with upstream_gate:
+                        raw_agents = await upstream.client_agents()
+                    agents = [
+                        {
+                            "user_agent": a.user_agent,
+                            "requests": a.requests,
+                            "first_seen_rel": _rel_ms(a.first_seen),
+                            "last_seen_rel": _rel_ms(a.last_seen),
+                        }
+                        for a in raw_agents
+                    ]
+                except UpstreamError:
+                    agents = None
             if profile:
                 if snapshot.api_key_id:
                     try:
@@ -318,7 +334,7 @@ def create_app(
                     except UpstreamError:
                         sessions_error = True
                 else:
-                    agents = []  # no key: the helper message says what to do
+                    pass  # no key: the helper message covers it
         except UpstreamError as exc:
             logger.info(
                 "user=%s ip=%s result=dashboard-upstream-failure detail=%s",
@@ -343,7 +359,7 @@ def create_app(
             profile_names=profile_names,
             devices_visible=devices_visible,
             sessions=sessions,
-            agents=agents,
+            all_agents=agents,
             sessions_error=sessions_error,
         )
         if request.cookies.get(CSRF_COOKIE) != token:
