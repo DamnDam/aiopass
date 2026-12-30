@@ -6,7 +6,24 @@ The operator self-hosts AIOStreams and shares profiles with their users — each
 
 Access is gated by **forward auth** on your reverse proxy: AIOPass only serves users whose proxy asserts an identity header and whose groups include the allowed one.
 
-**Design:** every user profile is **pre-created once** in the AIOStreams configure page. AIOPass only ever issues two upstream calls — list profiles and approve a code — so it **never writes your configuration**. There is no auto-create; an unmapped user gets a page telling them to ask the operator.
+![AIOPass dashboard](docs/screenshot.png)
+
+- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
+- **Add a device** — the Quick Connect form.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
+
+## How it works
+
+1. The user opens AIOPass through your reverse proxy. The proxy's forward auth
+   authenticates them; AIOPass reads the identity headers the proxy injects.
+2. The dashboard shows which AIOStreams profile their devices will use and
+   their device list.
+3. The user enters the six-digit Quick Connect code from their device.
+   AIOPass looks the profile up and asks AIOStreams to approve the code for
+   it — the device is signed in with that profile's watch history.
+
+The profile is resolved server-side from `PROFILE_MAP` or the username if
+unmapped, so a user can only approve a code on their own profile.
 
 ```mermaid
 sequenceDiagram
@@ -25,31 +42,9 @@ sequenceDiagram
     D->>S: polls /jellyfin and picks up the session
 ```
 
-## The page
-
-![AIOPass dashboard](docs/screenshot.png)
-
-- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
-- **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
-
-## How it works
-
-1. The user opens AIOPass through your reverse proxy. The proxy's forward auth
-   authenticates them; AIOPass reads the identity headers the proxy injects.
-2. The dashboard shows which AIOStreams profile their devices will use
-   (resolved from `PROFILE_MAP` or their username) and their device list.
-3. The user enters the six-digit Quick Connect code from their device.
-   AIOPass looks the profile up and asks AIOStreams to approve the code for
-   it — the device is signed in with that profile's watch history.
-
-The profile is resolved server-side from `PROFILE_MAP` (or the username if
-unmapped), so a user can never approve a code into someone else's profile;
-the form only carries the code. An expired or unknown code is rejected with
-an error page and no side effects.
 
 A concrete reverse-proxy setup (Traefik + Authelia) lives in
-[`docs/example-traefik-authelia.md`](docs/example-traefik-authelia.md); everything else here is proxy-agnostic.
+[`docs/example-traefik-authelia.md`](docs/example-traefik-authelia.md).
 
 ## Installation
 
@@ -130,6 +125,7 @@ the dashboard; log out (or use a group-less user) → 403.
 
 ## Security posture
 
+- Config: AIOPass never writes your configuration — it only reads the profile list and approves codes, and there is no auto-create; profiles are pre-created once by the operator.
 - Edge: requests must come from `TRUSTED_PROXY_CIDR` **and** carry an identity header naming a user in `ALLOWED_GROUP`, else 403 (fails closed if the proxy or auth server is misconfigured).
 - CSRF: double-submit token (HttpOnly cookie + hidden form field, constant-time compare) on top of the auth session's cookies; one-shot result banners travel in an HMAC-signed flash cookie.
 - Rate limits: 5/min per user, 30/min per IP (client IP = `X-Forwarded-For`'s first hop, honoured only from trusted peers), plus a serialised upstream path so bursts can't trip AIOStreams' own 5-req/5-s limiter.
