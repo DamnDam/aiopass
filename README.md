@@ -55,9 +55,9 @@ instead of building if you prefer:
 
 `GET /` renders a dashboard (Jinja2 templates + Bootstrap from the jsDelivr CDN — the visitor's browser needs internet access; self-host the stylesheet and edit `aiopass/templates/base.html` if yours shouldn't):
 
-- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning with the existing profile names.
+- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
 - **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; aiopass mints its token itself (cached in memory, re-minted if rotated). Without a key the card shows only a helper message saying to create one — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; aiopass mints its token itself (cached in memory, re-minted if rotated). Without a key the card shows only a helper message saying to create one — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` gets an extra profile dropdown to filter all devices by profile.
 
 There is deliberately **no "sign out all devices" button**: device tokens are stateless, and the only per-profile revocation lever is a lasting PIN change, which would break PIN-less profiles. Signing devices out means changing the configuration password (signs out everything, aiopass included).
 

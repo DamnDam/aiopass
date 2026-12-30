@@ -14,8 +14,7 @@
     {% else %}
     <p class="mb-1"><span class="badge text-bg-warning">No profile yet</span>
       Your account doesn't map to a profile{% if wanted and wanted != user %} (looked for “{{ wanted }}”){% endif %}.</p>
-    <p class="text-body-secondary small mb-0">Ask the operator to create a profile named “{{ wanted }}”.
-      {% if known_profiles %}Existing profiles: {{ known_profiles }}.{% endif %}</p>
+    <p class="text-body-secondary small mb-0">Ask the operator to map your account (“{{ wanted }}”) to a profile.</p>
     {% endif %}
   </div>
 </div>
@@ -44,17 +43,25 @@
 {% if devices_visible %}
 <div class="card">
   <div class="card-body">
-    <h1 class="h5 card-title mb-3">Devices</h1>
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h1 class="h5 card-title mb-0">Devices</h1>
+      {% if is_owner and profile_names %}
+      <select id="profile-filter" class="form-select form-select-sm w-auto" aria-label="Filter by profile">
+        <option value="">All profiles</option>
+        {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+    </div>
     {% if sessions_error %}
     <p class="text-body-secondary mb-0">Couldn't load the device list. <a href="/">Retry</a></p>
     {% elif sessions is not none %}
       {% if sessions %}
       <div class="table-responsive">
-      <table class="table table-sm align-middle mb-2">
+      <table id="devices-table" class="table table-sm align-middle mb-2">
         <thead><tr><th>Profile</th><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr></thead>
         <tbody>
         {% for s in sessions %}
-        <tr>
+        <tr data-profile="{{ s.profile }}">
           <td>{{ s.profile }}</td>
           <td>{{ s.app }}</td>
           <td>{{ s.device }}</td>
@@ -76,6 +83,16 @@
     {% endif %}
   </div>
 </div>
+{% endif %}
+{% if is_owner %}
+<script>
+  const filter = document.getElementById("profile-filter");
+  filter?.addEventListener("change", () => {
+    document.querySelectorAll("#devices-table tbody tr").forEach((row) => {
+      row.classList.toggle("d-none", filter.value !== "" && row.dataset.profile !== filter.value);
+    });
+  });
+</script>
 {% endif %}
 
 {% endblock %}

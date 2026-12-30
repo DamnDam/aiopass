@@ -74,7 +74,6 @@ def _flash_context(payload: dict) -> dict:
     kind = str(payload.get("kind", ""))
     profile = str(payload.get("profile") or "")
     device = str(payload.get("device") or "")
-    known = str(payload.get("known") or "")
     if kind == "approved":
         return {
             "severity": "success",
@@ -92,10 +91,11 @@ def _flash_context(payload: dict) -> dict:
             "text": "Enter the six-digit code exactly as your device shows it.",
         }
     if kind == "profile_missing":
-        text = f'Your profile isn\'t created yet. Ask the operator to add a profile named "{profile}".'
-        if known:
-            text += f" Existing profiles: {known}."
-        return {"severity": "warning", "text": text}
+        # No profile names here: an authenticated outsider doesn't need the list.
+        return {
+            "severity": "warning",
+            "text": f'Your profile isn\'t set up yet. Ask the operator to map your account ("{profile}").',
+        }
     if kind == "pin_protected":
         return {
             "severity": "warning",
@@ -258,16 +258,18 @@ def create_app(
         profile_error = False
         sessions_error = False
         devices_visible = False
-        known = ""
+        is_owner = False
+        profile_names: list[str] = []
         wanted = settings.profile_map.get(identity.user, identity.user)
         try:
             async with upstream_gate:
                 snapshot = await upstream.config_snapshot()
-            known = ", ".join(
-                sorted({p.name for p in snapshot.profiles if p.id and p.name})
-            )
             profile = find_profile(snapshot.profiles, wanted)
             devices_visible = profile is not None
+            is_owner = profile is not None and profile.id == ""
+            profile_names = sorted(
+                {p.name for p in snapshot.profiles if p.id and p.name}
+            ) if is_owner else []
             if profile:
                 if snapshot.api_key_id:
                     try:
@@ -311,7 +313,8 @@ def create_app(
             profile=profile,
             profile_error=profile_error,
             wanted=wanted,
-            known_profiles=known,
+            is_owner=is_owner,
+            profile_names=profile_names,
             devices_visible=devices_visible,
             sessions=sessions,
             agents=agents,
@@ -372,9 +375,6 @@ def create_app(
                 snapshot = await upstream.config_snapshot()
                 profile = find_profile(snapshot.profiles, wanted)
                 if profile is None:
-                    known = ", ".join(
-                        sorted({p.name for p in snapshot.profiles if p.id and p.name})
-                    )
                     logger.info(
                         "user=%s wanted=%s ip=%s result=profile-missing",
                         identity.user,
@@ -382,7 +382,7 @@ def create_app(
                         identity.ip,
                     )
                     return redirect_with_flash(
-                        {"kind": "profile_missing", "profile": wanted, "known": known},
+                        {"kind": "profile_missing", "profile": wanted},
                         identity,
                     )
                 if profile.locked:

@@ -188,8 +188,23 @@ async def test_profile_missing_on_dashboard(make_app):
         )
     assert "No profile yet" in response.text
     assert "mallory" in response.text
-    assert "Existing profiles: Alice" in response.text
+    # Other profiles' names are not leaked to an authenticated outsider.
+    assert "Alice" not in response.text
+    assert "Samantha" not in response.text
     assert stub.approve_calls() == []
+
+
+async def test_owner_gets_profile_dropdown(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "profile-filter" in response.text
+    assert "<option value=\"Alice\">Alice</option>" in response.text
+    assert "<option value=\"Samantha\">Samantha</option>" in response.text
+    # Non-owner users get no dropdown.
+    async with client_for(app) as client:
+        response = await client.get("/", headers={"Remote-User": "bob", "Remote-Groups": "family"})
+    assert "profile-filter" not in response.text
 
 
 async def test_owner_profile_never_matches(make_app):
