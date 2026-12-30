@@ -45,7 +45,9 @@
     {% endif %}
     {% block content %}{% endblock %}
     <footer class="text-center text-body-secondary small pb-4">
-      AIOPass {{ version }} · build {{ build_sha }}{% if build_date %} · {{ build_date }}{% endif %}
+      <a href="https://github.com/DamnDam/aiopass" target="_blank" rel="noopener"
+         class="link-secondary link-underline-opacity-0">AIOPass</a>
+      {{ version }} · build {{ build_sha }}{% if build_date %} · {{ build_date }}{% endif %}
     </footer>
   </main>
 </div>
@@ -55,6 +57,22 @@
     const button = event.target.closest('[data-bs-dismiss="alert"]');
     if (button) button.closest(".alert")?.remove();
   });
+  // Pages with live cards register their refresh here: it also runs when
+  // the focus comes back (tab switch, alt-tab, window click), debounced
+  // so visibilitychange+focus don't double-fire.
+  window.aiopassOnFocus = (fn) => {
+    let last = 0;
+    const run = () => {
+      const now = Date.now();
+      if (now - last < 5000) return;
+      last = now;
+      fn();
+    };
+    window.addEventListener("focus", run);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") run();
+    });
+  };
 </script>
 {% block scripts %}{% endblock %}
 </body>

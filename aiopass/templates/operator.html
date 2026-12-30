@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block title %}AIOPass — Operator{% endblock %}
 {% block content %}
+{% if credential_error %}
+<div class="card border-danger">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2 text-danger">AIOStreams rejected the credential</h1>
+    <p class="mb-0">The configured <code>AIO_CREDENTIAL</code> (uuid:password) was refused.
+      Update it and restart AIOPass; everything on this page depends on it.</p>
+  </div>
+</div>
+{% else %}
 <div id="activity-slot">
   {% include "partials/activity.html" %}
 </div>
@@ -9,6 +18,7 @@
 </div>
 {% include "partials/missing.html" %}
 {% include "partials/operator_info.html" %}
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
@@ -23,5 +33,6 @@
     } catch {}
   }
   setInterval(refreshCards, 30000);
+  aiopassOnFocus(refreshCards);
 </script>
 {% endblock %}

@@ -369,16 +369,17 @@ def create_app(
         agents: list[dict] | None = None
         sessions_error = False
         devices_visible = False
+        credential_error = False
         is_owner = False
         owner_name = ""
         profile_names: list[str] = []
         profile_error = False
         wanted = settings.profile_map.get(identity.user, identity.user)
+        is_owner = _is_operator(identity)
         try:
             async with upstream_gate:
                 snapshot = await upstream.config_snapshot()
             profile = find_profile(snapshot.profiles, wanted)
-            is_owner = _is_operator(identity)
             devices_visible = profile is not None or is_owner
             # The operator's profile may be anything; the owner profile's
             # own name (if it has one) is shown in the target dropdowns.
@@ -451,10 +452,14 @@ def create_app(
                 exc,
             )
             profile_error = True
+            # A rejected uuid:password is its own state: the operator must
+            # fix AIO_CREDENTIAL, not wait for AIOStreams to come back.
+            credential_error = isinstance(exc, UpstreamRejectedCredential)
         return {
                 "profile": profile,
                 "wanted": wanted,
                 "profile_error": profile_error,
+                "credential_error": credential_error,
                 "is_owner": is_owner,
                 "owner_name": owner_name,
                 "profile_names": profile_names,
@@ -534,7 +539,12 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> Response:
         identity = require_bridge_access(request, settings)
-        return _landing_response(request, identity, await _cards_data(identity))
+        data = await _cards_data(identity)
+        # An operator without a dedicated profile has nothing to do on the
+        # landing page — the Operator tab is their home.
+        if data["is_owner"] and data["profile"] is None and not data["profile_error"]:
+            return RedirectResponse("/operator", status_code=303)
+        return _landing_response(request, identity, data)
 
     async def _page(request: Request, template: str, operator_only: bool = False) -> Response:
         identity = require_bridge_access(request, settings)
@@ -595,12 +605,15 @@ def create_app(
     async def profiles_page(request: Request) -> Response:
         identity = require_bridge_access(request, settings)
         data = await _cards_data(identity)
+        if not data["is_owner"]:
+            return render(request, "forbidden.html", status=403)
         if data["profile_error"]:
+            if data["credential_error"]:
+                return render(request, "operator.html", user=identity.user,
+                              credential_error=True, profile_error=True)
             return render(request, "error.html", title="AIOStreams unreachable",
                           message="The configuration list couldn't load. Try again in a moment.",
                           severity="warning", status=503)
-        if not data["is_owner"]:
-            return render(request, "forbidden.html", status=403)
         data["profile_rows"] = _profile_rows(data)
         data["configure_url"] = _configure_url(data["snapshot"])
         return render(request, "profiles.html", user=identity.user, **data)
@@ -629,10 +642,10 @@ def create_app(
     @app.get("/partials/{name}")
     async def partials(request: Request, name: str) -> Response:
         """One live card, for the tabs' periodic async refresh."""
-        if name not in {"devices", "activity", "clients"}:
+        if name not in {"devices", "activity", "clients", "profiles_tab"}:
             return Response(status_code=404)
         identity = require_bridge_access(request, settings)
-        if name == "clients":
+        if name in {"clients", "profiles_tab"}:
             data = await _cards_data(identity)
             if data["profile_error"]:
                 return Response(status_code=503)

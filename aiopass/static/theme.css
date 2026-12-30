@@ -102,11 +102,11 @@ body {
   background-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-/* Alerts follow the brand for warnings */
+/* Warnings read like their yellow badges: caution, not information */
 .alert-warning {
-  --bs-alert-color: #c7c2ff;
-  --bs-alert-bg: rgba(97, 82, 223, 0.12);
-  --bs-alert-border-color: rgba(97, 82, 223, 0.35);
+  --bs-alert-color: #ffec99;
+  --bs-alert-bg: rgba(250, 204, 21, 0.16);
+  --bs-alert-border-color: rgba(250, 204, 21, 0.45);
 }
 .alert-danger {
   --bs-alert-color: #fed7d7;

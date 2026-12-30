@@ -286,6 +286,35 @@ async def test_refresh_upstream_down_keeps_cards_503(make_app):
     assert response.status_code == 503
 
 
+async def test_profiles_tab_refresh_preserves_edits(make_app):
+    """The Profiles tab refreshes live, but never mid-edit or losing input."""
+    app, _ = make_app()
+    async with client_for(app) as client:
+        page = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        fragment = await client.get("/partials/profiles_tab", headers=BRIDGE_HEADERS)
+    # Wiring: interval + focus, on the tab fragment endpoint.
+    assert 'fetch("/partials/profiles_tab"' in page.text
+    assert "setInterval(refreshCards, 30000);" in page.text
+    assert "aiopassOnFocus(refreshCards);" in page.text
+    # Mid-edit guard: no swap while focus is anywhere inside the cards
+    # (username field, add dropdown, or a missing-card "Map…" select).
+    assert 'getElementById("live-cards")?.contains(active)' in page.text
+    # Typed values are re-applied after a swap.
+    assert "previousUser" in page.text and "previousProfile" in page.text
+    # The __create__ handler lives at page level so it survives the swap
+    # (scripts inside innerHTML don't run).
+    assert 'value === "__create__"' in page.text
+    assert "<script" not in fragment.text  # fragment is markup only
+    assert 'id="add-user-input"' in fragment.text
+    assert 'action="/profiles/add"' in fragment.text  # csrf present post-swap
+    assert "Missing profile mappings" in fragment.text or "card" in fragment.text
+
+    # The fragment is operator-only, like its page.
+    async with client_for(app) as client:
+        response = await client.get("/partials/profiles_tab", headers=NON_OPERATOR_HEADERS)
+    assert response.status_code == 403
+
+
 async def test_dashboard_wires_periodic_and_click_refresh(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
@@ -293,6 +322,9 @@ async def test_dashboard_wires_periodic_and_click_refresh(make_app):
     assert "setInterval(refreshCards, 30000);" in response.text
     assert 'fetch("/partials/devices"' in response.text
     assert 'id="live-cards"' in response.text
+    # The cards also refresh when the focus comes back to the tab.
+    assert "aiopassOnFocus(refreshCards);" in response.text
+    assert "window.aiopassOnFocus" in response.text  # helper ships on every page
 
 
 async def test_owner_can_approve_for_another_profile(make_app):
@@ -443,7 +475,6 @@ async def test_operator_page_shows_config_and_version(make_app):
         response = await client.get("/operator", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
     assert "v2.42.0" in response.text  # from the status endpoint
-    assert "docs.aiostreams.viren070.me" in response.text
     # The configure link is the real signed-in URL: uuid + hashed token.
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure"' in response.text
 
@@ -461,6 +492,15 @@ async def test_profiles_page_maps_users(make_app):
     assert re.search(r"<td>\s*@default\s*</td>\s*<td>\s*alice\s*</td>", response.text)
     assert "Samantha" in response.text and ">missing</span>" in response.text
     assert "Bob" in response.text
+    # A special dropdown value opens the configure app's profiles page.
+    assert response.text.count("<option value=\"__create__\">Create a new profile…</option>") >= 1  # add row (+ missing card when it renders)
+    assert 'window.open("https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure' in response.text
+    assert '"/?page=profiles", "_blank", "noopener");' in response.text
+    # Both dropdowns default to a blank placeholder; the map select
+    # instant-submits a picked profile, the add row waits for its button.
+    assert '<option value="" selected>Profile…</option>' in response.text
+    assert 'map-select' in response.text
+    assert 'onchange=' not in response.text  # inline handlers moved to the page script
     # Deep link into the configure app's profiles page, on the signed-in URL.
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=profiles"' in response.text
 
@@ -494,7 +534,8 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert "Some Movie" in devices.text  # now playing
     assert "iPad" not in devices.text  # Samantha's device stays hidden
     assert "Damien's Config" not in devices.text  # config name never shown
-    assert "AIOPass 1.1.1 · build dev" in devices.text  # version in the footer
+    assert "build dev" in devices.text  # version in the footer
+    assert 'href="https://github.com/DamnDam/aiopass"' in devices.text  # linked
     assert "Apple TV" not in devices.text  # the clients card is owner-only
 
 
@@ -518,6 +559,17 @@ async def test_sessions_use_minted_api_key_token_once(make_app):
     sessions_calls = stub.calls_to("/jellyfin/Sessions")
     assert len(sessions_calls) == 4  # plain + registry listing, twice
     assert sessions_calls[0]["token"] == "key-token-1"
+
+
+async def test_missing_api_key_is_its_own_state(make_app):
+    app, stub = make_app(api_keys=[])
+    async with client_for(app) as client:
+        response = await client.get("/operator", headers=BRIDGE_HEADERS)
+    assert "none" in response.text  # the api-key badge
+    assert "add one named exactly" in response.text
+    assert "rejected the credential" not in response.text
+    # The instruction links into the configure app, on the signed-in URL.
+    assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=app"' in response.text
 
 
 async def test_no_api_key_shows_helper_message_only(make_app):

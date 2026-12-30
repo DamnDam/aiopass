@@ -1,11 +1,14 @@
-{# Missing profile mappings — operator only, on the operator tab. #}
+{# Missing profile mappings — operator only, on the Profiles tab.
+   Users that signed in without a resolvable mapping (kept in mapping.db).
+   Each row maps the user straight from a dropdown; profiles nobody maps
+   to are not listed anywhere. #}
 {% if is_owner and missing_users %}
 <div class="card mt-4 border-warning">
   <div class="card-body">
     <h1 class="h5 card-title mb-1">Missing profile mappings</h1>
     <p class="text-body-secondary small mb-2">Users who opened AIOPass without a mapping. Add them to <code>PROFILE_MAP</code>.</p>
     <table class="table table-sm align-middle mb-0">
-      <thead><tr><th>User</th><th>Last seen</th><th>IP</th></tr></thead>
+      <thead><tr><th>User</th><th>Last seen</th><th>IP</th><th class="w-auto">Map to</th></tr></thead>
       <tbody>
       {% for m in missing_users %}
       <tr><td>{{ m.user }}</td><td>{{ m.when }}</td><td>{{ m.ip }}</td></tr>

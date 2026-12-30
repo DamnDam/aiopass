@@ -1,14 +1,31 @@
-{# Operator: AIOStreams API info and notes. #}
+{# Operator: AIOStreams API info. #}
 <div class="row gx-4 mt-4">
   <div class="col-lg-6">
     <div class="card h-100">
       <div class="card-body">
-        <h1 class="h5 card-title mb-2">AIOStreams API</h1>
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <h1 class="h5 card-title mb-0">AIOStreams</h1>
+          <a class="btn btn-primary btn-sm" href="{{ api_info.configure_url }}" target="_blank" rel="noopener">
+            Open the AIOStreams configuration
+          </a>
+        </div>
         <table class="table table-sm mb-2">
           <tbody>
           <tr><th class="text-body-secondary fw-normal">Instance</th><td class="text-break">{{ api_info.instance }}</td></tr>
           {% if api_info.version %}<tr><th class="text-body-secondary fw-normal">AIOStreams</th><td>v{{ api_info.version }}</td></tr>{% endif %}
-          <tr><th class="text-body-secondary fw-normal">API key</th><td>{% if api_info.api_key %}{{ api_info.api_key }} <span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-warning">none</span> — create one named “aiopass” for device sessions{% endif %}</td></tr>
+          <tr>
+            <th class="text-body-secondary fw-normal">API key</th>
+            <td>
+              {% if api_info.api_key %}
+                {{ api_info.api_key }} <span class="badge text-bg-success">active</span>
+              {% else %}
+                <span class="badge text-bg-warning">none</span> — device sessions need an API key:
+                <a href="{{ api_info.configure_url }}/?page=app" target="_blank" rel="noopener">open the configuration</a>,
+                go to <strong>Connect → API keys</strong>, add one named exactly
+                <code>aiopass</code> and save.
+              {% endif %}
+            </td>
+          </tr>
           <tr><th class="text-body-secondary fw-normal">Profiles</th><td>{{ api_info.profile_count }}</td></tr>
           </tbody>
         </table>
