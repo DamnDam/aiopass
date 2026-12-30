@@ -12,7 +12,10 @@
 <nav class="navbar border-bottom mb-4">
   <div class="container" style="max-width: 46rem;">
     <span class="navbar-brand mb-0 h1">aiopass</span>
+    <span class="ms-auto d-flex align-items-center gap-2">
     {% if user %}<span class="badge text-bg-secondary">{{ user }}</span>{% endif %}
+    {% if logout_url %}<a class="btn btn-sm btn-outline-secondary" href="{{ logout_url }}">Sign out</a>{% endif %}
+    </span>
   </div>
 </nav>
 <main class="container pb-5" style="max-width: 46rem;">

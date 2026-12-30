@@ -207,6 +207,7 @@ def create_app(
     )
 
     def render(request: Request, name: str, status: int = 200, **context):
+        context.setdefault("logout_url", settings.logout_url)
         return templates.TemplateResponse(
             request=request, name=name, context=context, status_code=status
         )

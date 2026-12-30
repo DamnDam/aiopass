@@ -53,6 +53,15 @@ access_control:
 
 `one_factor` is right here: the visitor is a family member on their phone or laptop entering a code shown on a TV; the TV itself never talks to aiopass — it talks to AIOStreams' `/jellyfin` directly. Use `two_factor` if you want the page stricter, and keep `ALLOWED_GROUP` in step with the subject rule.
 
+To give the page a working **Sign out** button, set aiopass's `LOGOUT_URL` to Authelia's
+logout endpoint with a redirect back:
+
+```
+LOGOUT_URL=https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com
+```
+
+Signing out clears the Authelia session, so it ends every forward-auth-protected app, not just aiopass.
+
 ## 4. Network placement
 
 aiopass must join the Docker network Traefik is attached to (`proxy` in `compose.yaml`), and `TRUSTED_PROXY_CIDR` must be that network's subnet. Anything reaching aiopass from outside those CIDRs is rejected with 403 — that is the check that makes the forwarded identity headers trustworthy. If your Traefik chains more than one hop (e.g. Cloudflare → Traefik), keep the CIDRs covering the last hop and verify aiopass sees the real client IP in `X-Forwarded-For`.

@@ -11,6 +11,18 @@ from aiopass.upstream import OWNER_SENTINEL, Profile, find_profile
 from .conftest import BRIDGE_HEADERS, client_for, get_csrf
 
 
+async def test_logout_link_only_when_configured(make_app):
+    app, _ = make_app({"LOGOUT_URL": "https://sso.example.com/logout"})
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert 'href="https://sso.example.com/logout"' in response.text
+
+    app, _ = make_app()  # default: no logout URL, no link
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "Sign out" not in response.text
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:

@@ -46,6 +46,7 @@ instead of building if you prefer:
 | `REMOTE_GROUPS_HEADER` | no | Forward-auth groups header(s). Default `Remote-Groups` (space- or comma-separated values both parse) |
 | `PROFILE_MAP` | no | Comma-separated `user=profile-name` overrides; default is username = profile name (case-insensitive). The special value `@default` targets the configuration's own profile |
 | `ALLOW_OWNER_PROFILE` | no | Opt-in: when `true`, a `PROFILE_MAP` entry pointing at `@default` signs that user's devices into the configuration's own profile — they see everything and act with the config's rights. Default `false` |
+| `LOGOUT_URL` | no | Renders a "Sign out" button in the navbar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
 | `RATE_LIMIT_USER_PER_MINUTE` | no | Per user, default 5 |
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |
 | `UPSTREAM_TIMEOUT_SECONDS` | no | Default 30 |
