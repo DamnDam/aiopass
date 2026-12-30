@@ -18,8 +18,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import (
-    HTMLResponse,
     FileResponse,
+    HTMLResponse,
     JSONResponse,
     RedirectResponse,
 )
@@ -291,22 +291,22 @@ def create_app(
         return FileResponse(Path(__file__).parent / "static" / "favicon.svg",
                             media_type="image/svg+xml")
 
-    @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request) -> HTMLResponse:
-        identity = require_bridge_access(request, settings)
+    async def _cards_data(identity):
+        """Everything the live cards (devices, activity, clients) render.
 
-        flash_payload = _open_flash(request, settings.csrf_secret)
-        flash_ctx = _flash_context(flash_payload) if flash_payload else None
-
+        Never raises: upstream failure shows up as profile_error/sessions_error
+        and the caller decides (index renders the degraded page, /refresh
+        answers 503 so the browser keeps the cards it already has).
+        """
         profile: Profile | None = None
         sessions: list[dict] | None = None
         agents: list[dict] | None = None
-        profile_error = False
         sessions_error = False
         devices_visible = False
         is_owner = False
         owner_name = ""
         profile_names: list[str] = []
+        profile_error = False
         wanted = settings.profile_map.get(identity.user, identity.user)
         try:
             async with upstream_gate:
@@ -383,7 +383,38 @@ def create_app(
                 exc,
             )
             profile_error = True
+        return {
+                "profile": profile,
+                "wanted": wanted,
+                "profile_error": profile_error,
+                "is_owner": is_owner,
+                "owner_name": owner_name,
+                "profile_names": profile_names,
+                "devices_visible": devices_visible,
+                "sessions": sessions,
+                "all_agents": agents,
+                "sessions_error": sessions_error,
+                "audit_events": [
+                    {
+                        **event,
+                        "when": datetime.fromtimestamp(
+                            event["ts"], tz=UTC
+                        ).strftime("%Y-%m-%d %H:%M UTC"),
+                    }
+                    for event in audit.recent(
+                        user=None if is_owner else identity.user
+                    )
+                ],
+            }
 
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> HTMLResponse:
+        identity = require_bridge_access(request, settings)
+
+        flash_payload = _open_flash(request, settings.csrf_secret)
+        flash_ctx = _flash_context(flash_payload) if flash_payload else None
+
+        data = await _cards_data(identity)
         token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
         response = render(
             request,
@@ -391,20 +422,7 @@ def create_app(
             user=identity.user,
             csrf=token,
             flash=flash_ctx,
-            profile=profile,
-            profile_error=profile_error,
-            wanted=wanted,
-            is_owner=is_owner,
-            owner_name=owner_name,
-            profile_names=profile_names,
-            devices_visible=devices_visible,
-            sessions=sessions,
-            all_agents=agents,
-            sessions_error=sessions_error,
-            audit_events=[
-                {**event, "when": datetime.fromtimestamp(event["ts"], tz=UTC).strftime("%Y-%m-%d %H:%M UTC")}
-                for event in audit.recent(user=None if is_owner else identity.user)
-            ],
+            **data,
         )
         if request.cookies.get(CSRF_COOKIE) != token:
             response.set_cookie(
@@ -419,8 +437,18 @@ def create_app(
             response.delete_cookie(FLASH_COOKIE, path="/")
         return response
 
-    @app.post("/approve", response_class=HTMLResponse)
-    async def approve(request: Request) -> HTMLResponse:
+    @app.get("/refresh")
+    async def refresh(request: Request) -> Response:
+        """The live cards only (devices, activity, clients), for async refresh."""
+        identity = require_bridge_access(request, settings)
+        data = await _cards_data(identity)
+        if data["profile_error"]:
+            # Upstream unreachable: the browser keeps the cards it already has.
+            return Response(status_code=503)
+        return render(request, "partials/cards.html", **data)
+
+    @app.post("/approve")
+    async def approve(request: Request) -> Response:
         identity = require_bridge_access(request, settings)
 
         # The page submits with fetch: errors come back as JSON and render as

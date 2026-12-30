@@ -1,0 +1,97 @@
+{# The live cards, rendered whole-page (index includes this) and by GET
+   /refresh for the dashboard's periodic async refresh. #}
+{% if devices_visible %}
+<div class="card">
+  <div class="card-body">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h1 class="h5 card-title mb-0">Devices</h1>
+      {% if is_owner and profile_names %}
+      <select id="profile-filter" class="form-select form-select-sm w-auto" aria-label="Filter by profile">
+        <option value="@default">{{ owner_name or "@default" }}</option>
+        {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+        <option value="">All profiles</option>
+      </select>
+      {% endif %}
+    </div>
+    {% if sessions_error %}
+    <p class="text-body-secondary mb-0">Couldn't load the device list. <a href="/">Retry</a></p>
+    {% elif sessions is not none %}
+      {% if sessions %}
+      <div class="table-responsive">
+      <table id="devices-table" class="table table-sm align-middle mb-2">
+        <thead><tr><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr></thead>
+        <tbody>
+        {% for s in sessions %}
+        <tr data-profile="{{ s.profile_key }}">
+          <td>{{ s.app }}</td>
+          <td>{{ s.device }}</td>
+          <td>{{ s.last_active_rel }}</td>
+          <td>{% if s.playing %}{{ s.playing }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <p class="text-body-secondary mb-0">No devices have checked in yet.</p>
+      {% endif %}
+    {% else %}
+      <p class="text-body-secondary mb-0">Per-device sessions need an AIOStreams API key:
+        create one named “aiopass” under <strong>Connect → API keys</strong> and save.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% if audit_events %}
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Recent activity</h1>
+    <p class="text-body-secondary small mb-2">{% if is_owner %}Every approval attempt on this configuration.{% else %}Your approval attempts.{% endif %}</p>
+    <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>When</th><th>User</th><th>Profile</th><th>Device</th><th>Result</th>{% if is_owner %}<th>IP</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for e in audit_events %}
+      <tr>
+        <td>{{ e.when }}</td>
+        <td>{{ e.user }}</td>
+        <td>{{ e.profile or "—" }}</td>
+        <td>{{ e.device or "—" }}</td>
+        <td><span class="badge text-bg-{{ 'success' if e.result == 'approved' else 'secondary' }}">{{ e.result }}</span></td>
+        {% if is_owner %}<td>{{ e.ip }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% if all_agents is not none %}
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-1">Recent clients</h1>
+    <p class="text-body-secondary small mb-2">AIOStreams keeps device sessions only while they're recent;
+      this client list is its durable record — per user agent, across all profiles.</p>
+    {% if all_agents %}
+    <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Client</th><th>First seen</th><th>Last seen</th><th>Requests</th></tr></thead>
+      <tbody>
+      {% for a in all_agents %}
+      <tr>
+        <td>{{ a.user_agent }}</td>
+        <td>{{ a.first_seen_rel }}</td>
+        <td>{{ a.last_seen_rel }}</td>
+        <td>{{ a.requests }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="text-body-secondary mb-0">No clients seen yet.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

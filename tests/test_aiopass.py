@@ -221,6 +221,78 @@ async def test_accept_json_header_also_bodyless(make_app):
     assert response.status_code == 409
 
 
+async def test_refresh_endpoint_returns_cards_fragment(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        # An approval first, so the audit card has something to show.
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        response = await client.get("/refresh", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    text = response.text
+    assert "Recent activity" in text
+    assert "Living Room TV" in text  # alice's device
+    # Fragment only: no full page chrome, no form.
+    assert "<html" not in text
+    assert "Add a device" not in text
+
+    # Regular user: own audit rows only — bob's attempts stay hidden.
+    bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
+    async with client_for(app) as other:
+        await other.get("/", headers=bob_headers)
+        otoken = other.cookies.get("aiopass.csrf")
+        await other.post(
+            "/approve",
+            headers=bob_headers,
+            data={"code": "999999", "csrf": otoken},
+            follow_redirects=False,
+        )
+    async with client_for(app) as client2:
+        mine = await client2.get("/refresh", headers=BRIDGE_HEADERS)
+    assert ">bob<" not in mine.text
+
+    # Owner sees every user's attempts (bob's attempt in the owner's app).
+    app2, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
+    async with client_for(app2) as other:
+        await other.get("/", headers=bob_headers)
+        otoken = other.cookies.get("aiopass.csrf")
+        await other.post(
+            "/approve",
+            headers=bob_headers,
+            data={"code": "999999", "csrf": otoken},
+            follow_redirects=False,
+        )
+    async with client_for(app2) as client3:
+        owner_view = await client3.get("/refresh", headers=BRIDGE_HEADERS)
+    assert ">bob<" in owner_view.text
+
+
+async def test_refresh_unauthenticated_403(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/refresh")
+    assert response.status_code == 403
+
+
+async def test_refresh_upstream_down_keeps_cards_503(make_app):
+    app, stub = make_app(down=True)
+    async with client_for(app) as client:
+        response = await client.get("/refresh", headers=BRIDGE_HEADERS)
+    assert response.status_code == 503
+
+
+async def test_dashboard_wires_periodic_and_click_refresh(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "setInterval(refreshCards, 30000);" in response.text
+    assert 'fetch("/refresh"' in response.text
+    assert 'id="live-cards"' in response.text
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
@@ -423,13 +495,13 @@ async def test_owner_gets_profile_dropdown(make_app):
     # the filter starts on the signed-in profile, not "All profiles".
     assert 'data-profile="@default"' in response.text
     assert "Office PC" in response.text
-    assert "applyFilter();" in response.text
+    assert 'dispatchEvent(new Event("change"))' in response.text
     # The devices table has no Profile column (the audit table may).
     assert '<tr><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr>' in response.text
     assert ">All profiles</option>" in response.text
-    # Non-owner users get no dropdown.
+    # Non-owner users get no dropdown (the fragment is refreshed in place).
     async with client_for(app) as client:
-        response = await client.get("/", headers={"Remote-User": "bob", "Remote-Groups": "family"})
+        response = await client.get("/refresh", headers={"Remote-User": "bob", "Remote-Groups": "family"})
     assert "profile-filter" not in response.text
 
 

@@ -117,9 +117,15 @@ AGENTS: list[dict[str, Any]] = [
 class UpstreamStub:
     """Records calls and answers like the AIOStreams API does."""
 
-    def __init__(self, user_status: int = 200, api_keys: list[dict[str, Any]] | None = None):
+    def __init__(
+        self,
+        user_status: int = 200,
+        api_keys: list[dict[str, Any]] | None = None,
+        down: bool = False,
+    ):
         self.calls: list[dict[str, Any]] = []
         self.user_status = user_status
+        self.down = down
         self.api_keys = [dict(KEY)] if api_keys is None else api_keys
         self.approve_by_code: dict[str, tuple[int, dict[str, Any]]] = {
             "111111": APPROVED,
@@ -130,6 +136,8 @@ class UpstreamStub:
         }
 
     async def handler(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            return httpx.Response(503, text="down")
         body = None
         if request.content:
             try:
