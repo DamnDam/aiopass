@@ -691,18 +691,23 @@ def create_app(
         data["issues"] = _issues_for(data)
         return data
 
-    @app.get("/profiles", response_class=HTMLResponse)
-    async def profiles_page(request: Request) -> Response:
-        identity = require_bridge_access(request, settings)
-        data = await _operator_page_data(request, identity)
-        if isinstance(data, Response):
-            return data
+    def _profiles_tab_data(data: dict) -> None:
+        """Rows + configure link for the Profiles card — set for the page AND
+        its async fragment, so a refresh swap can't empty the table."""
         data["profile_rows"] = _profile_rows(data)
         data["configure_url"] = (
             _configure_url(data["snapshot"])
             if data["snapshot"] is not None
             else (settings.public_url or settings.aio_url)
         )
+
+    @app.get("/profiles", response_class=HTMLResponse)
+    async def profiles_page(request: Request) -> Response:
+        identity = require_bridge_access(request, settings)
+        data = await _operator_page_data(request, identity)
+        if isinstance(data, Response):
+            return data
+        _profiles_tab_data(data)
         return _page_with_flash(request, identity, "profiles.html", **data)
 
     def _operator_post(request: Request, identity) -> Response | None:
@@ -829,6 +834,8 @@ def create_app(
                 return Response(status_code=503)
             if not data["is_owner"]:
                 return render(request, "forbidden.html", status=403)
+            if name == "profiles_tab":
+                _profiles_tab_data(data)
             return render(request, f"partials/{name}.html", user=identity.user,
                           csrf=_request_csrf(request), **data)
         data = await _cards_data(identity)
