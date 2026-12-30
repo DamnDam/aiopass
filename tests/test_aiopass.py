@@ -233,7 +233,7 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert "Some Movie" in response.text  # now playing
     assert "iPad" not in response.text  # Samantha's device stays hidden
     assert "Damien's Config" not in response.text  # config name never shown
-    assert "AIOPass 1.0.0 · build dev" in response.text  # package version in the footer
+    assert "AIOPass 1.0.1 · build dev" in response.text  # package version in the footer
     assert "Apple TV" not in response.text  # the clients card is owner-only
 
 
