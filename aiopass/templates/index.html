@@ -57,13 +57,15 @@
       try {
         data = await response.json();
       } catch {
-        approveForm.submit();  // non-JSON answer: fall back to the full flow
+        // Non-JSON answer: a proxy or the auth layer intercepted the request.
+        showBanner("warning", "The request didn't reach AIOPass properly. "
+          + "Reload the page and try again.");
         return;
       }
       showBanner(data.severity, data.text);
       if (data.ok) location.reload();  // the flash cookie shows the banner again
     } catch {
-      approveForm.submit();  // network hiccup: fall back
+      showBanner("warning", "Network error. Reload the page and try again.");
     } finally {
       button.disabled = false;
     }
