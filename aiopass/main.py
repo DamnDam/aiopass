@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import (
     HTMLResponse,
     FileResponse,
@@ -243,23 +243,24 @@ def create_app(
         "upstream": 503,
     }
 
-    def json_flash(payload: dict, identity) -> JSONResponse:
-        """JSON answer for fetch submissions; the page toasts on errors."""
+    def json_flash(payload: dict, identity) -> Response:
+        """Answer for fetch submissions: success carries the flash cookie, the
+        page reloads for the banner; errors are bodyless status codes — the
+        page builds its own message."""
         context = _flash_context(payload)
-        response = JSONResponse(
-            {"ok": context["severity"] == "success", **context},
-            status_code=_KIND_STATUS.get(payload.get("kind", ""), 200),
+        status = _KIND_STATUS.get(payload.get("kind", ""), 200)
+        if context["severity"] != "success":
+            return Response(status_code=status)
+        response = JSONResponse({"ok": True}, status_code=status)
+        # Banner survives the reload the page performs next.
+        response.set_cookie(
+            FLASH_COOKIE,
+            _seal_flash(payload, settings.csrf_secret),
+            httponly=True,
+            samesite="lax",
+            secure=identity.proto == "https",
+            path="/",
         )
-        if context["severity"] == "success":
-            # Banner survives the reload the page performs next.
-            response.set_cookie(
-                FLASH_COOKIE,
-                _seal_flash(payload, settings.csrf_secret),
-                httponly=True,
-                samesite="lax",
-                secure=identity.proto == "https",
-                path="/",
-            )
         return response
 
     @app.exception_handler(Forbidden)
@@ -453,14 +454,7 @@ def create_app(
         ):
             logger.warning("csrf mismatch: user=%s ip=%s", identity.user, identity.ip)
             if wants_json:
-                return JSONResponse(
-                    {
-                        "ok": False,
-                        "severity": "warning",
-                        "text": "Session expired. Reload the page and try again.",
-                    },
-                    status_code=403,
-                )
+                return Response(status_code=403)
             return render(
                 request,
                 "error.html",

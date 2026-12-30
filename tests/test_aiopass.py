@@ -143,9 +143,7 @@ async def test_xhr_invalid_code_toasts_409(make_app):
             data={"code": "999999", "csrf": token},
         )
     assert response.status_code == 409
-    body = response.json()
-    assert body["ok"] is False
-    assert "unknown, expired" in body["text"]
+    assert response.content == b""  # bodyless: the page builds its own message
     assert response.cookies.get("aiopass.flash") is None  # no redirect banner
 
 
@@ -159,7 +157,7 @@ async def test_xhr_success_sets_flash_and_ok(make_app):
             data={"code": "111111", "csrf": token},
         )
         assert response.status_code == 200
-        assert response.json()["ok"] is True
+        assert response.json() == {"ok": True}
         flash = response.cookies.get("aiopass.flash")
         assert flash
         # The reload the page performs next shows the flash banner.
@@ -167,7 +165,7 @@ async def test_xhr_success_sets_flash_and_ok(make_app):
     assert "signed in as" in dashboard.text
 
 
-async def test_xhr_rate_limited_is_json_429(make_app):
+async def test_xhr_rate_limited_is_bodyless_429(make_app):
     app, stub = make_app({"RATE_LIMIT_USER_PER_MINUTE": "1"})
     async with client_for(app) as client:
         token = await get_csrf(client)
@@ -182,12 +180,10 @@ async def test_xhr_rate_limited_is_json_429(make_app):
             data={"code": "111111", "csrf": token},
         )
     assert response.status_code == 429
-    body = response.json()
-    assert body["ok"] is False
-    assert "Too many attempts" in body["text"]
+    assert response.content == b""
 
 
-async def test_xhr_csrf_mismatch_is_json_403(make_app):
+async def test_xhr_csrf_mismatch_is_bodyless_403(make_app):
     app, stub = make_app()
     async with client_for(app) as client:
         token = await get_csrf(client)
@@ -197,7 +193,7 @@ async def test_xhr_csrf_mismatch_is_json_403(make_app):
             data={"code": "111111", "csrf": "forged"},
         )
     assert response.status_code == 403
-    assert response.json()["ok"] is False
+    assert response.content == b""
 
 
 async def test_nojs_fallback_still_redirects(make_app):
@@ -213,7 +209,7 @@ async def test_nojs_fallback_still_redirects(make_app):
     assert response.status_code == 303
 
 
-async def test_accept_json_header_also_gets_json(make_app):
+async def test_accept_json_header_also_bodyless(make_app):
     app, stub = make_app()
     async with client_for(app) as client:
         token = await get_csrf(client)
@@ -223,7 +219,6 @@ async def test_accept_json_header_also_gets_json(make_app):
             data={"code": "999999", "csrf": token},
         )
     assert response.status_code == 409
-    assert response.json()["ok"] is False
 
 
 async def test_healthz(make_app):

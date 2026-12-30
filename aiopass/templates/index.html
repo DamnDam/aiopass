@@ -41,8 +41,22 @@
 </div>
 <script>
   // Submit with fetch so errors toast here instead of rendering a page.
-  // Without JS the form posts normally and the server keeps the redirect flow.
+  // Messages are local to the page, keyed on the HTTP status: the response
+  // body isn't trusted for user-facing text. Without JS the form posts
+  // normally and the server keeps the redirect flow.
   const approveForm = document.getElementById("approve-form");
+  const APPROVE_MESSAGES = {
+    400: ["warning", "Enter the six-digit code exactly as your device shows it."],
+    403: ["warning", "Session expired. Reload the page and try again."],
+    409: ["warning", "That code is unknown, expired or already approved. "
+         + "Generate a new one on the device and try again."],
+    429: ["warning", "Too many attempts. Wait a minute before trying again."],
+    502: ["danger", "AIOStreams rejected the bridge's credential. "
+         + "The operator needs to update it."],
+    503: ["danger", "The bridge couldn't complete the request. "
+         + "Try again in a moment."],
+  };
+
   approveForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = approveForm.querySelector("button");
@@ -53,17 +67,14 @@
         body: new FormData(approveForm),
         headers: { "X-Requested-With": "fetch", "Accept": "application/json" },
       });
-      let data;
-      try {
-        data = await response.json();
-      } catch {
-        // Non-JSON answer: a proxy or the auth layer intercepted the request.
-        showBanner("warning", "The request didn't reach AIOPass properly. "
-          + "Reload the page and try again.");
+      if (response.ok) {
+        location.reload();  // the flash cookie shows the success banner again
         return;
       }
-      showBanner(data.severity, data.text);
-      if (data.ok) location.reload();  // the flash cookie shows the banner again
+      const [severity, text] = APPROVE_MESSAGES[response.status]
+        ?? ["warning", "The request didn't reach AIOPass properly. "
+           + "Reload the page and try again."];
+      showBanner(severity, text);
     } catch {
       showBanner("warning", "Network error. Reload the page and try again.");
     } finally {
