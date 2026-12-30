@@ -21,6 +21,10 @@ services:
       # Optional overrides (defaults: 5 user/min, 30 IP/min)
       # RATE_LIMIT_USER_PER_MINUTE: "5"
       # RATE_LIMIT_IP_PER_MINUTE: "30"
+      # Audit trail persisted across restarts (needs the aiopass-data volume)
+      # AUDIT_FILE: /data/audit.jsonl
+    volumes:
+      - aiopass-data:/data   # audit trail; mount only if AUDIT_FILE is set
     secrets:
       - aio_credential
     networks: [proxy]
@@ -39,6 +43,9 @@ services:
 secrets:
   aio_credential:
     file: ./secrets/aio_credential   # one line: <uuid>:<password>, chmod 600, gitignored
+
+volumes:
+  aiopass-data:
 
 networks:
   proxy:

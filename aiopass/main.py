@@ -26,6 +26,7 @@ from fastapi.responses import (
 from fastapi.templating import Jinja2Templates
 
 from . import __version__
+from .audit import AuditLog
 from .authz import Forbidden, require_bridge_access
 from .config import Settings
 from .ratelimit import SlidingWindowLimiter
@@ -165,8 +166,10 @@ def _failure_flash(exc: UpstreamError) -> tuple[dict, str]:
 def create_app(
     settings: Settings | None = None,
     upstream: AIOStreamsClient | None = None,
+    audit: AuditLog | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    audit = audit or AuditLog(settings.audit_file or None)
     owns_upstream = upstream is None
     upstream = upstream or AIOStreamsClient(
         settings.aio_url, settings.aio_credential, settings.upstream_timeout
@@ -362,6 +365,10 @@ def create_app(
             sessions=sessions,
             all_agents=agents,
             sessions_error=sessions_error,
+            audit_events=[
+                {**event, "when": datetime.fromtimestamp(event["ts"], tz=UTC).strftime("%Y-%m-%d %H:%M UTC")}
+                for event in audit.recent(user=None if is_owner else identity.user)
+            ],
         )
         if request.cookies.get(CSRF_COOKIE) != token:
             response.set_cookie(
@@ -384,6 +391,7 @@ def create_app(
             f"ip:{identity.ip}"
         ):
             logger.warning("rate limited: user=%s ip=%s", identity.user, identity.ip)
+            audit.record(user=identity.user, ip=identity.ip, result="rate-limited")
             return render(request, "rate_limited.html", status=429)
 
         form = await request.form()
@@ -409,6 +417,7 @@ def create_app(
             logger.info(
                 "user=%s ip=%s result=bad-format", identity.user, identity.ip
             )
+            audit.record(user=identity.user, ip=identity.ip, result="invalid-code")
             return redirect_with_flash({"kind": "bad_format"}, identity)
 
         wanted = settings.profile_map.get(identity.user, identity.user)
@@ -424,6 +433,7 @@ def create_app(
                         wanted,
                         identity.ip,
                     )
+                    audit.record(user=identity.user, ip=identity.ip, result="no-profile")
                     return redirect_with_flash(
                         {"kind": "profile_missing", "profile": wanted},
                         identity,
@@ -435,10 +445,17 @@ def create_app(
                         profile.id,
                         identity.ip,
                     )
+                    audit.record(
+                        user=identity.user,
+                        ip=identity.ip,
+                        result="pin-protected",
+                        profile=profile.name,
+                    )
                     return redirect_with_flash({"kind": "pin_protected"}, identity)
                 device = await upstream.approve(code, profile.id)
             except UpstreamError as exc:
                 payload, result = _failure_flash(exc)
+                audit.record(user=identity.user, ip=identity.ip, result=result)
                 logger.info(
                     "user=%s ip=%s result=%s detail=%s",
                     identity.user,
@@ -448,6 +465,14 @@ def create_app(
                 )
                 return redirect_with_flash(payload, identity)
 
+        device_label = f"{device.app} on {device.name}" if device.app else device.name
+        audit.record(
+            user=identity.user,
+            ip=identity.ip,
+            result="approved",
+            profile=profile.name or "@default",
+            device=device_label,
+        )
         logger.info(
             "user=%s profile=%s device=%s ip=%s result=approved",
             identity.user,

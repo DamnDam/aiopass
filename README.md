@@ -11,6 +11,7 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
 - **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
 - **Add a device** — the Quick Connect form.
 - **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
+- **Recent activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. Persists across restarts when `AUDIT_FILE` is set (compose mounts a volume for it); the code is never recorded.
 
 ## How it works
 
@@ -118,6 +119,7 @@ the dashboard; log out (or use a group-less user) → 403.
 | `REMOTE_GROUPS_HEADER` | no | Forward-auth groups header(s). Default `Remote-Groups` (space- or comma-separated values both parse) |
 | `PROFILE_MAP` | no | Comma-separated `user=profile-name` overrides; default is username = profile name (case-insensitive). The special value `@default` targets the configuration's own profile — that user sees everything and acts with the config's rights, so use it deliberately |
 | `LOGOUT_URL` | no | Renders a "Sign out" button in the navbar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
+| `AUDIT_FILE` | no | JSONL file for the approval-attempt audit trail (e.g. `/data/audit.jsonl` with a volume mount). Unset: kept in memory only, lost on restart. The code is never recorded; every event stores time, user, IP, profile, device and outcome |
 | `RATE_LIMIT_USER_PER_MINUTE` | no | Per user, default 5 |
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |
 | `UPSTREAM_TIMEOUT_SECONDS` | no | Default 30 |

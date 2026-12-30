@@ -30,5 +30,12 @@
 <footer class="text-center text-body-secondary small pb-4">
   AIOPass {{ version }} · build {{ build_sha }}{% if build_date %} · {{ build_date }}{% endif %}
 </footer>
+<script>
+  // Dismissible alerts without bootstrap.js: the X button removes its banner.
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest('[data-bs-dismiss="alert"]');
+    if (button) button.closest(".alert")?.remove();
+  });
+</script>
 </body>
 </html>

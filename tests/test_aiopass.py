@@ -23,6 +23,100 @@ async def test_logout_link_only_when_configured(make_app):
     assert "Sign out" not in response.text
 
 
+async def test_audit_records_approvals_and_failures(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "Recent activity" in dashboard.text
+    assert "approved" in dashboard.text
+    assert "Living Room TV" in dashboard.text  # device column
+    # The code itself is never in the audit trail.
+    assert "111111" not in dashboard.text
+
+    # Invalid code: recorded as a failure, profile/device empty.
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "999999", "csrf": token}
+        )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "code-invalid" in dashboard.text
+
+
+async def test_audit_user_sees_only_own_events(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        # Another user's failed attempt.
+        bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
+        async with client_for(app) as other:
+            await other.get("/", headers=bob_headers)
+            otoken = other.cookies.get("aiopass.csrf")
+            await other.post(
+                "/approve",
+                headers=bob_headers,
+                data={"code": "999999", "csrf": otoken},
+            )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert 'text-bg-success">approved' in dashboard.text  # her own approval
+    assert ">bob<" not in dashboard.text  # bob's rows stay hidden
+    assert "code-invalid" not in dashboard.text  # including his failure
+
+
+async def test_audit_owner_sees_every_user(make_app):
+    app, stub = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
+        async with client_for(app) as other:
+            await other.get("/", headers=bob_headers)
+            otoken = other.cookies.get("aiopass.csrf")
+            await other.post(
+                "/approve",
+                headers=bob_headers,
+                data={"code": "222222", "csrf": otoken},
+            )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert ">bob<" in dashboard.text  # owner sees all users
+    assert 'text-bg-success">approved' in dashboard.text
+    assert "<th>IP</th>" in dashboard.text  # operator column
+
+
+async def test_audit_persists_across_restart(make_app, tmp_path):
+    audit_file = str(tmp_path / "audit.jsonl")
+    app, stub = make_app({"AUDIT_FILE": audit_file})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+    assert (tmp_path / "audit.jsonl").exists()
+
+    # A fresh process (new audit log seeded from the file) keeps the history.
+    app, stub = make_app({"AUDIT_FILE": audit_file})
+    async with client_for(app) as client:
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "Living Room TV" in dashboard.text
+
+
+async def test_alert_close_script_present(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert 'data-bs-dismiss="alert"' in response.text
+    assert 'closest(".alert")' in response.text
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
