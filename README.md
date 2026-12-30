@@ -17,8 +17,8 @@ A concrete reverse-proxy setup (Traefik + Authelia) lives in
 [`docs/example-traefik-authelia.md`](docs/example-traefik-authelia.md); everything else here is proxy-agnostic.
 
 Prebuilt images are published to `ghcr.io/damndam/aiopass` on every push to
-`master` (`:master`, `:sha-<short>`) and as `:<version>` on `v*` tags; pull one
-instead of building if you prefer:
+`master` (`:master`, `:sha-<short>`) and on releases (`:1.0.0`, `:latest`);
+pull one instead of building if you prefer. The current release is **1.0.0**:
 
 ```yaml
     image: ghcr.io/damndam/aiopass:master   # replaces the build: section
