@@ -205,6 +205,7 @@ def create_app(
 
     def render(request: Request, name: str, status: int = 200, **context):
         context.setdefault("logout_url", settings.logout_url)
+        context.setdefault("version", __version__)
         context.setdefault("build_sha", build_sha)
         context.setdefault("build_date", build_date)
         return templates.TemplateResponse(
