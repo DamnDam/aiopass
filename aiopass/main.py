@@ -200,7 +200,7 @@ def create_app(
         openapi_url=None,
     )
 
-    build_sha = os.environ.get("AIOPASS_BUILD_SHA", "dev")
+    build_sha = os.environ.get("AIOPASS_BUILD_SHA", "dev")[:7]
     build_date = os.environ.get("AIOPASS_BUILD_DATE", "")
 
     def render(request: Request, name: str, status: int = 200, **context):
@@ -273,6 +273,8 @@ def create_app(
             profile = find_profile(snapshot.profiles, wanted)
             devices_visible = profile is not None
             is_owner = profile is not None and profile.id == ""
+            # The owner profile may carry the configuration's name; show it.
+            owner_name = profile.name if is_owner else ""
             profile_names = sorted(
                 {p.name for p in snapshot.profiles if p.id and p.name}
             ) if is_owner else []
@@ -336,6 +338,7 @@ def create_app(
             profile_error=profile_error,
             wanted=wanted,
             is_owner=is_owner,
+            owner_name=owner_name,
             profile_names=profile_names,
             devices_visible=devices_visible,
             sessions=sessions,

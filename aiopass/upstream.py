@@ -8,9 +8,12 @@ here and sent as a Basic header; it is never logged and never rendered.
 from __future__ import annotations
 
 import base64
+import logging
 from dataclasses import dataclass
 
 import httpx
+
+logger = logging.getLogger("aiopass")
 
 OWNER_ID = ""
 # PROFILE_MAP value that targets the configuration's own (default) profile.
@@ -235,6 +238,12 @@ class AIOStreamsClient:
                 )
             merged = self._merge_sessions(
                 self._parse_sessions(streamed), self._parse_sessions(registered)
+            )
+            logger.info(
+                "sessions merged: streamed=%d registered=%d total=%d",
+                len(streamed),
+                len(registered),
+                len(merged),
             )
             return merged
         raise UpstreamUnavailable("sessions call did not answer")
