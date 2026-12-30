@@ -43,7 +43,7 @@
       {% if is_owner %}
       <div class="col-auto">
         <select name="target" class="form-select" aria-label="Profile to approve for">
-          <option value="">My profile ({{ profile.name }})</option>
+          {% if profile %}<option value="">My profile ({{ profile.name or owner_name or "@default" }})</option>{% endif %}
           <option value="@default">{{ owner_name or "@default" }} (config)</option>
           {% for name in profile_names %}
           <option value="{{ name }}">{{ name }}</option>
