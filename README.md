@@ -8,11 +8,11 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
 
 ![AIOPass home page](docs/screenshot.png)
 
-- **Home** — the profile the visitor's devices will get (resolved from `PROFILE_MAP`/their username; unmapped users get a warning naming only their own account, never other profiles), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app** (resolved from AIOStreams' own `BASE_URL` via its public status endpoint; `PUBLIC_URL` overrides), and the Jellyfin-compatible alternatives.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. The operator sees every device plus a profile dropdown to filter by. Refreshes every 30 s.
-- **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. Always persisted to `/data/audit.jsonl` — the prod compose mounts a persistent volume there, the dev one a tmpfs (in RAM), and AIOPass refuses to start unless `/data` is a mountpoint. The code is never recorded.
-- **Clients** (operator) — the durable user-agent list AIOStreams keeps across profiles.
-- **Operator** (operator) — a read-only render of the configuration AIOPass sees (profiles, PIN state, API key), AIOStreams API info (instance, version, key status), **unmapped config profiles** (no user is mapped to them yet), operator notes, and links to the AIOStreams configure page and docs. Unmapped *users* who open AIOPass are listed here too (audited once per 10 minutes).
+- **Home** — the profile the visitor's devices will get (unmapped users get a warning), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app**, and the Jellyfin-compatible alternatives.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile.
+- **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. The code is never recorded.
+- **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
+- **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note), status, and logs.
 
 ## How it works
 
