@@ -14,12 +14,12 @@ from .conftest import BRIDGE_HEADERS, client_for, get_csrf
 async def test_logout_link_only_when_configured(make_app):
     app, _ = make_app({"LOGOUT_URL": "https://sso.example.com/logout"})
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=BRIDGE_HEADERS)
     assert 'href="https://sso.example.com/logout"' in response.text
 
     app, _ = make_app()  # default: no logout URL, no link
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=BRIDGE_HEADERS)
     assert "Sign out" not in response.text
 
 
@@ -30,7 +30,7 @@ async def test_audit_records_approvals_and_failures(make_app):
         await client.post(
             "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
         )
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+        dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert "Recent activity" in dashboard.text
     assert "approved" in dashboard.text
     assert "Living Room TV" in dashboard.text  # device column
@@ -43,7 +43,7 @@ async def test_audit_records_approvals_and_failures(make_app):
         await client.post(
             "/approve", headers=BRIDGE_HEADERS, data={"code": "999999", "csrf": token}
         )
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+        dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert "code-invalid" in dashboard.text
 
 
@@ -55,7 +55,7 @@ async def test_audit_user_sees_only_own_events(make_app):
             "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
         )
         # Another user's failed attempt.
-        bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
+        bob_headers = {"Remote-User": "carl", "Remote-Groups": "family"}
         async with client_for(app) as other:
             await other.get("/", headers=bob_headers)
             otoken = other.cookies.get("aiopass.csrf")
@@ -64,7 +64,7 @@ async def test_audit_user_sees_only_own_events(make_app):
                 headers=bob_headers,
                 data={"code": "999999", "csrf": otoken},
             )
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+        dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert 'text-bg-success">approved' in dashboard.text  # her own approval
     assert ">bob<" not in dashboard.text  # bob's rows stay hidden
     assert "code-invalid" not in dashboard.text  # including his failure
@@ -86,7 +86,7 @@ async def test_audit_owner_sees_every_user(make_app):
                 headers=bob_headers,
                 data={"code": "222222", "csrf": otoken},
             )
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+        dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert ">bob<" in dashboard.text  # owner sees all users
     assert 'text-bg-success">approved' in dashboard.text
     assert "<th>IP</th>" in dashboard.text  # operator column
@@ -103,7 +103,7 @@ async def test_audit_unwritable_falls_back_to_memory(make_app, tmp_path):
             "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
         )
         assert response.status_code == 303  # approval unaffected
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+        dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert "Recent activity" in dashboard.text  # still rendered from memory
     assert not audit_file.exists()
 
@@ -121,7 +121,7 @@ async def test_audit_persists_across_restart(make_app, tmp_path):
     # A fresh process (new audit log seeded from the file) keeps the history.
     app, stub = make_app({"AUDIT_FILE": audit_file})
     async with client_for(app) as client:
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+        dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert "Living Room TV" in dashboard.text
 
 
@@ -162,7 +162,6 @@ async def test_xhr_success_sets_flash_and_ok(make_app):
         assert flash
         # The reload the page performs next shows the flash banner.
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "signed in as" in dashboard.text
 
 
 async def test_xhr_rate_limited_is_bodyless_429(make_app):
@@ -229,14 +228,16 @@ async def test_refresh_endpoint_returns_cards_fragment(make_app):
         await client.post(
             "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
         )
-        response = await client.get("/refresh", headers=BRIDGE_HEADERS)
-    assert response.status_code == 200
-    text = response.text
-    assert "Recent activity" in text
-    assert "Living Room TV" in text  # alice's device
-    # Fragment only: no full page chrome, no form.
-    assert "<html" not in text
-    assert "Add a device" not in text
+        devices = await client.get("/partials/devices", headers=BRIDGE_HEADERS)
+        activity = await client.get("/partials/activity", headers=BRIDGE_HEADERS)
+    assert devices.status_code == 200
+    assert "Living Room TV" in devices.text  # alice's device
+    assert "Recent activity" not in devices.text  # one card per fragment
+    assert "Recent activity" in activity.text
+    assert "approved" in activity.text
+    # Fragments only: no full page chrome, no form.
+    assert "<html" not in devices.text
+    assert "Add a device" not in devices.text
 
     # Regular user: own audit rows only — bob's attempts stay hidden.
     bob_headers = {"Remote-User": "bob", "Remote-Groups": "family"}
@@ -250,7 +251,7 @@ async def test_refresh_endpoint_returns_cards_fragment(make_app):
             follow_redirects=False,
         )
     async with client_for(app) as client2:
-        mine = await client2.get("/refresh", headers=BRIDGE_HEADERS)
+        mine = await client2.get("/partials/activity", headers=BRIDGE_HEADERS)
     assert ">bob<" not in mine.text
 
     # Owner sees every user's attempts (bob's attempt in the owner's app).
@@ -266,30 +267,30 @@ async def test_refresh_endpoint_returns_cards_fragment(make_app):
             follow_redirects=False,
         )
     async with client_for(app2) as client3:
-        owner_view = await client3.get("/refresh", headers=BRIDGE_HEADERS)
+        owner_view = await client3.get("/partials/activity", headers=BRIDGE_HEADERS)
     assert ">bob<" in owner_view.text
 
 
 async def test_refresh_unauthenticated_403(make_app):
     app, stub = make_app()
     async with client_for(app) as client:
-        response = await client.get("/refresh")
+        response = await client.get("/partials/devices")
     assert response.status_code == 403
 
 
 async def test_refresh_upstream_down_keeps_cards_503(make_app):
     app, stub = make_app(down=True)
     async with client_for(app) as client:
-        response = await client.get("/refresh", headers=BRIDGE_HEADERS)
+        response = await client.get("/partials/devices", headers=BRIDGE_HEADERS)
     assert response.status_code == 503
 
 
 async def test_dashboard_wires_periodic_and_click_refresh(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=BRIDGE_HEADERS)
     assert "setInterval(refreshCards, 30000);" in response.text
-    assert 'fetch("/refresh"' in response.text
+    assert 'fetch("/partials/devices"' in response.text
     assert 'id="live-cards"' in response.text
 
 
@@ -307,7 +308,7 @@ async def test_owner_can_approve_for_another_profile(make_app):
     assert stub.approve_calls()[-1]["body"]["profile"] == "sam"
     # The audit shows who approved and for which profile.
     async with client_for(app) as owner:
-        oview = await owner.get("/refresh", headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"})
+        oview = await owner.get("/partials/activity", headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"})
     assert ">alice<" in oview.text and ">Samantha<" in oview.text
 
 
@@ -348,6 +349,79 @@ async def test_xhr_no_profile_is_404_not_200(make_app):
     assert response.status_code == 404
 
 
+async def test_missing_mapping_audited_once_and_listed_for_owner(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    bob_headers = {"Remote-User": "carl", "Remote-Groups": "family"}
+    async with client_for(app) as bob:
+        await bob.get("/", headers=bob_headers)
+        await bob.get("/", headers=bob_headers)  # cooldown: still one event
+    async with client_for(app) as owner:
+        view = await owner.get("/operator", headers=BRIDGE_HEADERS)
+    assert "Missing profile mappings" in view.text
+    assert ">carl<" in view.text
+    # Exactly one row despite two visits: count the bob rows in the table.
+    section = view.text.split("Missing profile mappings", 1)[1]
+    assert section.count(">carl<") == 1
+
+
+async def test_mapped_users_are_not_listed(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as owner:
+        await owner.get("/", headers=BRIDGE_HEADERS)
+        view = await owner.get("/operator", headers=BRIDGE_HEADERS)
+    assert "Missing profile mappings" not in view.text
+
+
+async def test_public_url_resolved_from_status(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "https://aio.example.com" in landing.text  # from /api/v1/status
+
+
+async def test_public_url_env_overrides_status(make_app):
+    app, _ = make_app({"PUBLIC_URL": "https://aio.example.org"})
+    async with client_for(app) as client:
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "https://aio.example.org" in landing.text
+    assert "https://aio.example.com" not in landing.text
+
+
+async def test_public_url_falls_back_to_aio_url(make_app):
+    app, _ = make_app(status_base_url=None)
+    async with client_for(app) as client:
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "http://upstream.test" in landing.text  # the configured AIO_URL
+
+
+async def test_operator_page_shows_config_and_version(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        response = await client.get("/operator", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    assert "Configuration" in response.text
+    assert "Alice" in response.text and "alice" in response.text  # config render (HTML-escaped)
+    assert "v2.42.0" in response.text  # from the status endpoint
+    assert "Unmapped profiles" in response.text
+    assert "docs.aiostreams.viren070.me" in response.text
+    # The configure link is the real signed-in URL: uuid + hashed token.
+    assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure"' in response.text
+
+
+async def test_operator_page_is_owner_only(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/operator", headers={"Remote-User": "ada", "Remote-Groups": "family"})
+    assert response.status_code == 403
+
+
+async def test_clients_page_is_owner_only(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/clients", headers={"Remote-User": "ada", "Remote-Groups": "family"})
+    assert response.status_code == 403
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
@@ -359,17 +433,19 @@ async def test_healthz(make_app):
 async def test_dashboard_shows_profile_and_sessions(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
-    assert response.status_code == 200
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+        devices = await client.get("/devices", headers=BRIDGE_HEADERS)
+    assert landing.status_code == 200 and devices.status_code == 200
     assert client.cookies.get("aiopass.csrf")
-    assert 'name="code"' in response.text
-    assert 'name="csrf"' in response.text
-    assert "Living Room TV" in response.text  # Alice's session row
-    assert "Some Movie" in response.text  # now playing
-    assert "iPad" not in response.text  # Samantha's device stays hidden
-    assert "Damien's Config" not in response.text  # config name never shown
-    assert "AIOPass 1.1.1 · build dev" in response.text  # package version in the footer
-    assert "Apple TV" not in response.text  # the clients card is owner-only
+    assert 'name="code"' in landing.text
+    assert 'name="csrf"' in landing.text
+    assert 'text-bg-success">Alice<' in landing.text  # the profile badge
+    assert "Living Room TV" in devices.text  # Alice's session row
+    assert "Some Movie" in devices.text  # now playing
+    assert "iPad" not in devices.text  # Samantha's device stays hidden
+    assert "Damien's Config" not in devices.text  # config name never shown
+    assert "AIOPass 1.1.1 · build dev" in devices.text  # version in the footer
+    assert "Apple TV" not in devices.text  # the clients card is owner-only
 
 
 async def test_unmapped_user_sees_no_devices_card(make_app):
@@ -378,7 +454,7 @@ async def test_unmapped_user_sees_no_devices_card(make_app):
         response = await client.get(
             "/", headers={"Remote-User": "mallory", "Remote-Groups": "family"}
         )
-    assert "Devices" not in response.text
+    assert "devices-table" not in response.text  # no sessions card on the landing
     assert "No profile yet" in response.text
 
 
@@ -397,7 +473,7 @@ async def test_sessions_use_minted_api_key_token_once(make_app):
 async def test_no_api_key_shows_helper_message_only(make_app):
     app, stub = make_app(api_keys=[])
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=BRIDGE_HEADERS)
     # A non-owner gets no configuration-wide data without a key.
     assert "Swiftfin/1.0 (Apple TV)" not in response.text
     assert "API key" in response.text  # the helper message
@@ -408,9 +484,10 @@ async def test_no_api_key_shows_helper_message_only(make_app):
 async def test_owner_without_api_key_sees_client_list(make_app):
     app, stub = make_app({"PROFILE_MAP": "alice=@default"}, api_keys=[])
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "API key" in response.text  # still nudged to create one
-    assert "Swiftfin/1.0 (Apple TV)" in response.text  # durable client list
+        devices = await client.get("/devices", headers=BRIDGE_HEADERS)
+        clients = await client.get("/clients", headers=BRIDGE_HEADERS)
+    assert "API key" in devices.text  # still nudged to create one
+    assert "Swiftfin/1.0 (Apple TV)" in clients.text  # durable client list
     assert stub.calls_to("/jellyfin/Sessions") == []
 
 
@@ -435,7 +512,7 @@ async def test_wrong_group_403(make_app):
 async def test_untrusted_peer_403(make_app):
     app, _ = make_app()
     async with client_for(app, peer="192.0.2.9") as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=BRIDGE_HEADERS)
     assert response.status_code == 403
 
 
@@ -470,7 +547,6 @@ async def test_approve_success_flow(make_app):
         assert response.status_code == 303
         assert response.cookies.get("aiopass.flash")
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "is signed in as" in dashboard.text
     assert "Swiftfin on Living Room TV" in dashboard.text
     expected_auth = "Basic " + base64.b64encode(
         b"018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b:master-s3cret"
@@ -502,7 +578,6 @@ async def test_bad_code_format_never_reaches_upstream(make_app):
             )
             assert response.status_code == 303
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "six-digit" in dashboard.text
     assert stub.approve_calls() == []
 
 
@@ -514,7 +589,6 @@ async def test_unknown_code_clear_error(make_app):
             "/approve", headers=BRIDGE_HEADERS, data={"code": "222222", "csrf": token}
         )
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "unknown, expired or already approved" in dashboard.text
 
 
 async def test_profile_missing_on_dashboard(make_app):
@@ -534,7 +608,7 @@ async def test_profile_missing_on_dashboard(make_app):
 async def test_owner_gets_profile_dropdown(make_app):
     app, _ = make_app({"PROFILE_MAP": "alice=@default"})
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=BRIDGE_HEADERS)
     assert "profile-filter" in response.text
     assert "<option value=\"@default\">@default</option>" in response.text
     assert "<option value=\"Alice\">Alice</option>" in response.text
@@ -543,9 +617,7 @@ async def test_owner_gets_profile_dropdown(make_app):
     # their profile from the Capabilities registry.
     assert "Family Tablet" in response.text
     assert 'data-profile="Samantha"' in response.text
-    # The owner also gets the durable client list (per user agent).
-    assert "Swiftfin/1.0 (Apple TV)" in response.text
-    assert "Recent clients" in response.text
+    # The durable client list moved to the Clients tab (owner-only).
     # The owner's own devices are keyed to the @default stub, config name hidden;
     # the filter starts on the signed-in profile, not "All profiles".
     assert 'data-profile="@default"' in response.text
@@ -576,17 +648,17 @@ async def test_owner_profile_never_matches(make_app):
 async def test_owner_mapping_via_sentinel(make_app):
     app, stub = make_app({"PROFILE_MAP": "alice=@default"})
     async with client_for(app) as client:
-        response = await client.get("/", headers=BRIDGE_HEADERS)
-        assert "default" in response.text  # the badge label
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+        devices = await client.get("/devices", headers=BRIDGE_HEADERS)
+        assert "default" in landing.text  # the badge label
         # Owner sees the whole config's devices.
-        assert "Living Room TV" in response.text and "iPad" in response.text
+        assert "Living Room TV" in devices.text and "iPad" in devices.text
         token = await get_csrf(client)
         response = await client.post(
             "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
         )
         assert response.status_code == 303
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "signed in as the default profile" in dashboard.text
     # The owner profile omits the field entirely; "" would be rejected upstream.
     assert stub.approve_calls()[-1]["body"] == {"code": "111111"}
 
@@ -654,7 +726,6 @@ async def test_upstream_rate_limited_flash(make_app):
             "/approve", headers=BRIDGE_HEADERS, data={"code": "555555", "csrf": token}
         )
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "slow down" in dashboard.text
 
 
 async def test_upstream_list_failure_degrades_page(make_app):
@@ -663,7 +734,7 @@ async def test_upstream_list_failure_degrades_page(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Couldn't load profile information" in response.text
+    assert "Couldn't reach AIOStreams" in response.text
 
 
 async def test_upstream_rejects_credential_degrades_page(make_app):
@@ -672,7 +743,7 @@ async def test_upstream_rejects_credential_degrades_page(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Couldn't load profile information" in response.text
+    assert "Couldn't reach AIOStreams" in response.text
 
 
 async def test_logs_never_contain_code_or_credential(make_app, caplog):

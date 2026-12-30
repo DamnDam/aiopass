@@ -1,0 +1,26 @@
+{# Recent activity — whole page on /activity and fragment via /partials/activity. #}
+{% if audit_events %}
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Recent activity</h1>
+    <p class="text-body-secondary small mb-2">{% if is_owner %}Every approval attempt on this configuration.{% else %}Your approval attempts.{% endif %}</p>
+    <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>When</th><th>User</th><th>Profile</th><th>Device</th><th>Result</th>{% if is_owner %}<th>IP</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for e in audit_events %}
+      <tr>
+        <td>{{ e.when }}</td>
+        <td>{{ e.user }}</td>
+        <td>{{ e.profile or "—" }}</td>
+        <td>{{ e.device or "—" }}</td>
+        <td><span class="badge text-bg-{{ 'success' if e.result == 'approved' else 'secondary' }}">{{ e.result }}</span></td>
+        {% if is_owner %}<td>{{ e.ip }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+{% endif %}

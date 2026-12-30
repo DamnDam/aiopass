@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}AIOPass — Devices{% endblock %}
+{% block content %}
+<div id="live-cards">
+  {% include "partials/devices.html" %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // The profile filter must survive async card swaps: delegation on document.
+  document.addEventListener("change", (event) => {
+    if (event.target.id !== "profile-filter") return;
+    const filter = event.target;
+    document.querySelectorAll("#devices-table tbody tr").forEach((row) => {
+      row.classList.toggle("d-none", filter.value !== "" && row.dataset.profile !== filter.value);
+    });
+  });
+  document.getElementById("profile-filter")?.dispatchEvent(new Event("change"));
+
+  // Live cards: refresh every 30s.
+  async function refreshCards() {
+    try {
+      const response = await fetch("/partials/devices", { headers: { Accept: "text/html" } });
+      if (!response.ok) return;  // upstream hiccup: keep the current cards
+      // Keep the user's filter choice across the swap.
+      const previous = document.getElementById("profile-filter")?.value ?? "";
+      document.getElementById("live-cards").innerHTML = await response.text();
+      const filter = document.getElementById("profile-filter");
+      if (filter && [...filter.options].some((o) => o.value === previous)) {
+        filter.value = previous;
+      }
+      filter?.dispatchEvent(new Event("change"));
+    } catch {}
+  }
+  setInterval(refreshCards, 30000);
+</script>
+{% endblock %}

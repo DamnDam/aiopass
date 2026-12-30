@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}AIOPass — Home{% endblock %}
+{% block content %}
+<div class="card mb-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Your profile</h1>
+    {% if profile_error %}
+    <p class="text-body-secondary mb-0">Couldn't reach AIOStreams. Retry in a moment.</p>
+    {% elif profile %}
+    <p class="mb-1">Devices you sign in will use the profile
+      <span class="badge text-bg-success">{{ profile.name or "@default" }}</span></p>
+    <p class="text-body-secondary small mb-0">Its watch history is separate from everyone else's.</p>
+    {% else %}
+    <p class="mb-1"><span class="badge text-bg-warning">No profile yet</span>
+      Your account doesn't map to a profile{% if wanted and wanted != user %} (looked for “{{ wanted }}”){% endif %}.</p>
+    <p class="text-body-secondary small mb-0">Ask the operator to map your account (“{{ wanted }}”) to a profile.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Add a device</h1>
+    <ol class="text-body-secondary small ps-3">
+      <li>On the device, open the app's sign-in screen and choose <strong>Quick Connect</strong>.</li>
+      <li>Type the six-digit code it shows here.</li>
+    </ol>
+    <form id="approve-form" method="post" action="/approve" class="row g-2 align-items-center">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="col-6 col-sm-4">
+        <input class="form-control text-center" style="letter-spacing: 0.3em"
+               name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+               autocomplete="off" required placeholder="123456" aria-label="Quick Connect code">
+      </div>
+      {% if is_owner %}
+      <div class="col-auto">
+        <select name="target" class="form-select" aria-label="Profile to approve for">
+          <option value="">{{ owner_name or "@default" }}</option>
+          {% for name in profile_names %}
+          <option value="{{ name }}">{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-auto">
+        <button class="btn btn-primary" type="submit">Approve</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Get the app</h1>
+    <p class="text-body-secondary small">The <strong>AIOStreams app</strong> plays your catalogs and streams
+      with your profile — the same app everywhere.</p>
+    <div class="row g-2">
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="{{ public_url }}/jellyfin/web/#/" target="_blank" rel="noopener">Open in browser</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/android" target="_blank" rel="noopener">Android phone / TV</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/desktop" target="_blank" rel="noopener">Windows / Mac / Linux</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://docs.aiostreams.viren070.me/apps/apple" target="_blank" rel="noopener">iPhone / iPad / Apple TV</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/webos" target="_blank" rel="noopener">LG TVs</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/tizen" target="_blank" rel="noopener">Samsung TVs</a></div>
+    </div>
+    {% if public_url %}
+    <hr>
+    <h2 class="h6 card-subtitle mb-2">Server address to enter in the app</h2>
+    <input class="form-control text-center" readonly value="{{ public_url }}"
+           onclick="this.select()" aria-label="AIOStreams server address">
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Other apps that work</h1>
+    <p class="text-body-secondary small mb-2">Your configuration is also a Jellyfin-compatible server, so
+      Jellyfin apps sign in too — enter the same server address, pick the profile, leave the password box for
+      the operator (or a profile's PIN after a slash).</p>
+    <div class="d-flex flex-wrap gap-2">
+      <span class="badge text-bg-secondary">Swiftfin (Apple)</span>
+      <span class="badge text-bg-secondary">Findroid (Android)</span>
+      <span class="badge text-bg-secondary">Streamyfin (iOS)</span>
+      <span class="badge text-bg-secondary">Jellyfin for Android TV</span>
+      <span class="badge text-bg-secondary">Jellyfin for Kodi</span>
+      <span class="badge text-bg-secondary">Infuse (Apple)</span>
+    </div>
+    <p class="text-body-secondary small mt-2 mb-0">
+      The AIOStreams app is the better fit where it runs — see the
+      <a href="https://docs.aiostreams.viren070.me/apps/jellyfin" target="_blank" rel="noopener">Jellyfin apps notes</a>.
+    </p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // Submit with fetch so errors toast here instead of rendering a page.
+  // Messages are local to the page, keyed on the HTTP status: the response
+  // body isn't trusted for user-facing text. Without JS the form posts
+  // natively and the answers render as pages.
+  const APPROVE_MESSAGES = {
+    400: ["warning", "Enter the six-digit code exactly as your device shows it."],
+    403: ["warning", "Session expired. Reload the page and try again."],
+    404: ["warning", "Your profile isn't set up yet. "
+         + "Ask the operator to map your account."],
+    409: ["warning", "That code is unknown, expired or already approved. "
+         + "Generate a new one on the device and try again."],
+    422: ["warning", "Only the operator can approve a code for another profile."],
+    428: ["warning", "This profile has a PIN, which AIOPass doesn't hold. "
+         + "Ask the operator to remove it."],
+    429: ["warning", "Too many attempts. Wait a minute before trying again."],
+    502: ["danger", "AIOStreams rejected the bridge's credential. "
+         + "The operator needs to update it."],
+    503: ["danger", "The bridge couldn't complete the request. "
+         + "Try again in a moment."],
+  };
+
+  const approveForm = document.getElementById("approve-form");
+  approveForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = approveForm.querySelector("button");
+    button.disabled = true;
+    approveForm.querySelector("input[name=code]").value = "";
+    try {
+      const response = await fetch(approveForm.action, {
+        method: "POST",
+        body: new FormData(approveForm),
+        headers: { "X-Requested-With": "fetch", "Accept": "application/json" },
+      });
+      if (response.ok) {
+        location.reload();  // flash cookie carries the success banner
+        return;
+      }
+      const [severity, text] = APPROVE_MESSAGES[response.status]
+        ?? ["warning", "The request didn't reach AIOPass properly. "
+           + "Reload the page and try again."];
+      showBanner(severity, text);
+      refreshCards();  // failed attempts land in Recent activity too
+    } catch {
+      showBanner("warning", "Network error. Reload the page and try again.");
+      refreshCards();
+    } finally {
+      button.disabled = false;
+      approveForm.querySelector("input[name=code]").focus();
+    }
+  });
+
+  function showBanner(severity, text) {
+    document.querySelectorAll(".alert-dismissible").forEach((el) => el.remove());
+    const banner = document.createElement("div");
+    banner.className = `alert alert-${severity} alert-dismissible`;
+    banner.setAttribute("role", "alert");
+    banner.textContent = text;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "btn-close";
+    close.setAttribute("aria-label", "Close");
+    close.setAttribute("data-bs-dismiss", "alert");
+    banner.appendChild(close);
+    document.querySelector("main")?.prepend(banner);
+  }
+  // Landing refreshes nothing live, but the toast handler calls this after
+  // attempts; activity lives on another tab, so this is a no-op there.
+  async function refreshCards() { /* landing has no live cards */ }
+</script>
+{% endblock %}

@@ -6,12 +6,15 @@ The operator self-hosts AIOStreams and shares profiles with their users — each
 
 Access is gated by **forward auth** on your reverse proxy: AIOPass only serves users whose proxy asserts an identity header and whose groups include the allowed one.
 
-![AIOPass dashboard](docs/screenshot.png)
+The pages are themed after AIOStreams (near-black, Inter, violet brand) and
+split behind a sidebar: Home, Devices, Activity — and for the operator,
+Clients and Operator.
 
-- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
-- **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
-- **Recent activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. Persisted by default to `/data/audit.jsonl` (the prod compose mounts a volume there; the dev one a tmpfs, so in RAM); set `AUDIT_FILE` empty for memory-only. The code is never recorded.
+- **Home** — the profile the visitor's devices will get (resolved from `PROFILE_MAP`/their username; unmapped users get a warning naming only their own account, never other profiles), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app** (resolved from AIOStreams' own `BASE_URL` via its public status endpoint; `PUBLIC_URL` overrides), and the Jellyfin-compatible alternatives.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by. Refreshes every 30 s.
+- **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. Persisted by default to `/data/audit.jsonl` (the prod compose mounts a volume there; the dev one a tmpfs, so in RAM); set `AUDIT_FILE` empty for memory-only. The code is never recorded.
+- **Clients** (operator) — the durable user-agent list AIOStreams keeps across profiles.
+- **Operator** (operator) — a read-only render of the configuration AIOPass sees (profiles, PIN state, API key), AIOStreams API info (instance, version, key status), **unmapped config profiles** (no user is mapped to them yet), operator notes, and links to the AIOStreams configure page and docs. Unmapped *users* who open AIOPass are listed here too (audited once per 10 minutes).
 
 ## How it works
 
@@ -120,7 +123,8 @@ the dashboard; log out (or use a group-less user) → 403.
 | `REMOTE_USER_HEADER` | no | Forward-auth user header(s) to read, comma-separated, first present wins. Default `Remote-User` |
 | `REMOTE_GROUPS_HEADER` | no | Forward-auth groups header(s). Default `Remote-Groups` (space- or comma-separated values both parse) |
 | `PROFILE_MAP` | no | Comma-separated `user=profile-name` overrides; default is username = profile name (case-insensitive). The special value `@default` targets the configuration's own profile — that user sees everything and acts with the config's rights, so use it deliberately |
-| `LOGOUT_URL` | no | Renders a "Sign out" button in the navbar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
+| `LOGOUT_URL` | no | Renders a "Sign out" link in the sidebar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
+| `PUBLIC_URL` | no | Overrides the server address shown on the Home page. By default it's resolved from AIOStreams' own `BASE_URL` (public status endpoint); the last resort is the configured `AIO_URL` |
 | `AUDIT_FILE` | no | JSONL file for the approval-attempt audit trail, default `/data/audit.jsonl` — the default prod compose mounts a persistent volume there, the dev one a tmpfs (in RAM). Set it empty for memory-only (handy when the directory isn't writable). The code is never recorded; every event stores time, user, IP, profile, device and outcome |
 | `RATE_LIMIT_USER_PER_MINUTE` | no | Per user, default 5 |
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |

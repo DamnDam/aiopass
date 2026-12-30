@@ -1,0 +1,62 @@
+{# Operator: config render, AIOStreams API info, unmapped profiles, notes. #}
+<div class="card mb-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Configuration</h1>
+    <p class="text-body-secondary small mb-3">What AIOPass sees of your AIOStreams configuration — read-only.</p>
+    <pre class="config-json">{{ config_json }}</pre>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <h1 class="h5 card-title mb-2">AIOStreams API</h1>
+        <table class="table table-sm mb-2">
+          <tbody>
+          <tr><th class="text-body-secondary fw-normal">Instance</th><td class="text-break">{{ api_info.instance }}</td></tr>
+          {% if api_info.version %}<tr><th class="text-body-secondary fw-normal">AIOStreams</th><td>v{{ api_info.version }}</td></tr>{% endif %}
+          <tr><th class="text-body-secondary fw-normal">API key</th><td>{% if api_info.api_key %}{{ api_info.api_key }} <span class="badge text-bg-success">active</span>{% else %}<span class="badge text-bg-warning">none</span> — create one named “aiopass” for device sessions{% endif %}</td></tr>
+          <tr><th class="text-body-secondary fw-normal">Profiles</th><td>{{ api_info.profile_count }}</td></tr>
+          </tbody>
+        </table>
+        <p class="text-body-secondary small mb-0">Endpoints used: <code>/api/v1/user</code>,
+          <code>/jellyfin/Sessions</code>, <code>/jellyfin/quickconnect/approve</code>.
+          Docs: <a href="https://github.com/Viren070/AIOStreams" target="_blank" rel="noopener">github.com/Viren070/AIOStreams</a>.</p>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-body">
+        <h1 class="h5 card-title mb-2">Unmapped profiles</h1>
+        {% if unmatched_profiles %}
+        <p class="text-body-secondary small mb-2">Config profiles no one is mapped to. Add entries to
+          <code>PROFILE_MAP</code> (or map a user to <code>@default</code>):</p>
+        <ul class="mb-0 ps-3">
+          {% for name in unmatched_profiles %}<li><span class="badge text-bg-secondary">{{ name }}</span></li>{% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-body-secondary mb-0">Every profile has a mapping (or nobody needs one yet).</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Operator notes</h1>
+    <ul class="text-body-secondary mb-2 ps-3">
+      <li>Add users to <code>PROFILE_MAP</code> (<code>user=Profile</code>, comma-separated) and recreate the container.</li>
+      <li>Map yourself to <code>@default</code> for operator powers: approve for any profile, see all activity and clients.</li>
+      <li>The audit file (<code>AUDIT_FILE</code>, default <code>/data/audit.jsonl</code>) needs the <code>aiopass-data</code> volume.</li>
+      <li>Device sign-out is all-or-nothing: change the config password to sign everything out.</li>
+    </ul>
+    <p class="mb-0">
+      <a class="btn btn-outline-secondary btn-sm" href="{{ api_info.configure_url }}" target="_blank" rel="noopener">Open the AIOStreams configure page</a>
+      <a class="btn btn-outline-secondary btn-sm" href="https://docs.aiostreams.viren070.me/apps/media-server" target="_blank" rel="noopener">Media server docs</a>
+      <a class="btn btn-outline-secondary btn-sm" href="https://github.com/Viren070/AIOStreams" target="_blank" rel="noopener">Project</a>
+    </p>
+  </div>
+</div>

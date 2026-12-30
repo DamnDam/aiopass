@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}AIOPass — Activity{% endblock %}
+{% block content %}
+<div id="live-cards">
+  {% include "partials/activity.html" %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  async function refreshCards() {
+    try {
+      const response = await fetch("/partials/activity", { headers: { Accept: "text/html" } });
+      if (!response.ok) return;  // upstream hiccup: keep the current cards
+      document.getElementById("live-cards").innerHTML = await response.text();
+    } catch {}
+  }
+  setInterval(refreshCards, 30000);
+</script>
+{% endblock %}

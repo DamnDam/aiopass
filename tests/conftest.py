@@ -122,10 +122,14 @@ class UpstreamStub:
         user_status: int = 200,
         api_keys: list[dict[str, Any]] | None = None,
         down: bool = False,
+        status_base_url: str | None = "https://aio.example.com",
+        status_version: str = "2.42.0",
     ):
         self.calls: list[dict[str, Any]] = []
         self.user_status = user_status
         self.down = down
+        self.status_base_url = status_base_url
+        self.status_version = status_version
         self.api_keys = [dict(KEY)] if api_keys is None else api_keys
         self.approve_by_code: dict[str, tuple[int, dict[str, Any]]] = {
             "111111": APPROVED,
@@ -154,6 +158,17 @@ class UpstreamStub:
         }
         self.calls.append(call)
 
+        if request.url.path == "/api/v1/status":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {
+                        "version": self.status_version,
+                        "settings": {"baseUrl": self.status_base_url},
+                    },
+                },
+            )
         if request.url.path == "/api/v1/user":
             if self.user_status != 200:
                 return httpx.Response(
@@ -165,10 +180,12 @@ class UpstreamStub:
                 json={
                     "success": True,
                     "data": {
+                        "encryptedPassword": "enc-t0ken",
                         "userData": {
+                            "uuid": "018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b",
                             "profiles": [dict(p) for p in PROFILES],
                             "jellyfin": {"apiKeys": [dict(k) for k in self.api_keys]},
-                        }
+                        },
                     },
                 },
             )

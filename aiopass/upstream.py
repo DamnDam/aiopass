@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -19,6 +20,7 @@ OWNER_ID = ""
 # PROFILE_MAP value that targets the configuration's own (default) profile.
 OWNER_SENTINEL = "@default"
 USER_PATH = "/api/v1/user"
+STATUS_PATH = "/api/v1/status"  # public, no auth
 CLIENT_AGENTS_PATH = "/api/v1/user/client-agents"
 API_KEY_TOKEN_PATH = "/api/v1/jellyfin/api-keys/token"
 SESSIONS_PATH = "/jellyfin/Sessions"
@@ -64,6 +66,11 @@ class Profile:
 class ConfigSnapshot:
     profiles: list[Profile]
     api_key_id: str | None
+    api_key_name: str = ""  # display name of the aiopass key, when found
+    base_url: str = ""  # the operator's public BASE_URL, from the status endpoint
+    version: str = ""  # AIOStreams version, for the operator page
+    uuid: str = ""  # the configuration's uuid, as stored (empty on older data)
+    encrypted_password: str = ""  # URL-safe token for install/configure links
 
 
 @dataclass(frozen=True)
@@ -136,6 +143,16 @@ def _api_key_id(user_data: dict) -> str | None:
     return str(named[0]["id"]) if len(named) == 1 else None
 
 
+def _api_key_name(user_data: dict) -> str:
+    """Display name of the key _api_key_id picked, '' when there is none."""
+    keys = (user_data.get("jellyfin") or {}).get("apiKeys") or []
+    named = [k for k in keys if isinstance(k, dict) and k.get("id")]
+    for key in named:
+        if key.get("name") == PREFERRED_KEY_NAME:
+            return str(key.get("name") or PREFERRED_KEY_NAME)
+    return str(named[0].get("name") or "") if len(named) == 1 else ""
+
+
 class AIOStreamsClient:
     def __init__(
         self,
@@ -145,6 +162,8 @@ class AIOStreamsClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ):
         self._auth = "Basic " + base64.b64encode(credential.encode("utf-8")).decode("ascii")
+        self._status_cached: tuple[str, str] | None = None
+        self._status_at = 0.0
         self._client = httpx.AsyncClient(
             base_url=base_url,
             timeout=httpx.Timeout(timeout),
@@ -182,6 +201,7 @@ class AIOStreamsClient:
                 raise TypeError("profiles is not a list")
         except (KeyError, TypeError, ValueError) as exc:
             raise UpstreamUnavailable(f"unexpected GET /user body: {exc!r}") from exc
+        encrypted_password = str(body["data"].get("encryptedPassword") or "")
 
         profiles: list[Profile] = []
         for entry in raw_profiles:
@@ -194,7 +214,34 @@ class AIOStreamsClient:
                     locked=bool(entry.get("lock")),
                 )
             )
-        return ConfigSnapshot(profiles=profiles, api_key_id=_api_key_id(user_data))
+        base_url, version = await self._status_info()
+        return ConfigSnapshot(
+            profiles=profiles,
+            api_key_id=_api_key_id(user_data),
+            api_key_name=_api_key_name(user_data),
+            base_url=base_url,
+            version=version,
+            uuid=str(user_data.get("uuid") or ""),
+            encrypted_password=encrypted_password,
+        )
+
+    async def _status_info(self) -> tuple[str, str]:
+        """The public base URL and version from GET /api/v1/status — a public
+        endpoint (no auth), cached so page loads don't double upstream calls."""
+        if self._status_cached and time.monotonic() - self._status_at < 300:
+            return self._status_cached
+        base_url = version = ""
+        try:
+            response = await self._client.get(STATUS_PATH)
+            if response.status_code == 200:
+                data = response.json().get("data") or {}
+                version = str(data.get("version") or "")
+                base_url = str((data.get("settings") or {}).get("baseUrl") or "")
+        except (httpx.HTTPError, ValueError):
+            pass  # cosmetic info only: fall back to the configured AIO_URL
+        self._status_cached = (base_url, version)
+        self._status_at = time.monotonic()
+        return self._status_cached
 
     async def _mint_key_token(self, key_id: str) -> str:
         if self._cached_key_token:

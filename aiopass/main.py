@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -216,8 +217,44 @@ def create_app(
     build_sha = os.environ.get("AIOPASS_BUILD_SHA", "dev")[:7]
     build_date = os.environ.get("AIOPASS_BUILD_DATE", "")
 
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(Path(__file__).parent / "static")),
+        name="static",
+    )
+
+    _ICONS = {
+        "home": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+        "devices": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+        "activity": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
+        "clients": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.5c2.8.3 5.5 2.3 5.5 5.5"/></svg>',
+        "operator": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5.5v5c0 5.3 3.4 9.4 8 11 4.6-1.6 8-5.7 8-11v-5z"/></svg>',
+    }
+
+    def _nav_items(path: str, is_owner: bool) -> list[dict]:
+        items = [
+            ("Home", "/", "home"),
+            ("Devices", "/devices", "devices"),
+            ("Activity", "/activity", "activity"),
+        ]
+        if is_owner:
+            items += [("Clients", "/clients", "clients"), ("Operator", "/operator", "operator")]
+        return [
+            {
+                "title": title,
+                "href": href,
+                "icon": _ICONS[icon],
+                "active": path == href or (href != "/" and path.startswith(href)),
+            }
+            for title, href, icon in items
+        ]
+
     def render(request: Request, name: str, status: int = 200, **context):
         context.setdefault("logout_url", settings.logout_url)
+        context.setdefault(
+            "nav_items",
+            _nav_items(request.url.path, bool(context.get("is_owner"))),
+        )
         context.setdefault("version", __version__)
         context.setdefault("build_sha", build_sha)
         context.setdefault("build_date", build_date)
@@ -307,6 +344,7 @@ def create_app(
         answers 503 so the browser keeps the cards it already has).
         """
         profile: Profile | None = None
+        snapshot = None
         sessions: list[dict] | None = None
         agents: list[dict] | None = None
         sessions_error = False
@@ -413,20 +451,45 @@ def create_app(
                         user=None if is_owner else identity.user
                     )
                 ],
+                "snapshot": snapshot,
+                # PUBLIC_URL overrides what AIOStreams reports; else its
+                # BASE_URL from the public status endpoint; else AIO_URL.
+                "public_url": (
+                    settings.public_url
+                    or (snapshot.base_url if snapshot else "")
+                    or settings.aio_url
+                ),
+                "missing_users": [
+                    {
+                        "user": event["user"],
+                        "ip": event["ip"],
+                        "when": datetime.fromtimestamp(event["ts"], tz=UTC).strftime(
+                            "%Y-%m-%d %H:%M UTC"
+                        ),
+                    }
+                    for event in (audit.missing_mappings() if is_owner else [])[:10]
+                ],
             }
 
-    @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request) -> HTMLResponse:
-        identity = require_bridge_access(request, settings)
+    _NO_PROFILE_COOLDOWN = 600.0  # one audit row per user per 10 minutes
+    _no_profile_seen: dict[str, float] = {}
 
+    def _landing_response(request: Request, identity, data: dict) -> Response:
         flash_payload = _open_flash(request, settings.csrf_secret)
         flash_ctx = _flash_context(flash_payload) if flash_payload else None
-
-        data = await _cards_data(identity)
+        if data["profile"] is None and not data["profile_error"]:
+            now = time.time()
+            last = _no_profile_seen.get(identity.user, 0.0)
+            if now - last > _NO_PROFILE_COOLDOWN:
+                _no_profile_seen[identity.user] = now
+                audit.record(user=identity.user, ip=identity.ip, result="no-profile")
+                logger.info(
+                    "user=%s ip=%s result=profile-missing", identity.user, identity.ip
+                )
         token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
         response = render(
             request,
-            "index.html",
+            "landing.html",
             user=identity.user,
             csrf=token,
             flash=flash_ctx,
@@ -445,15 +508,99 @@ def create_app(
             response.delete_cookie(FLASH_COOKIE, path="/")
         return response
 
-    @app.get("/refresh")
-    async def refresh(request: Request) -> Response:
-        """The live cards only (devices, activity, clients), for async refresh."""
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> Response:
         identity = require_bridge_access(request, settings)
+        return _landing_response(request, identity, await _cards_data(identity))
+
+    async def _page(request: Request, template: str, operator_only: bool = False) -> Response:
+        identity = require_bridge_access(request, settings)
+        data = await _cards_data(identity)
+        if data["profile_error"]:
+            return render(request, "error.html", title="AIOStreams unreachable",
+                          message="The configuration list couldn't load. Try again in a moment.",
+                          severity="warning", status=503)
+        if operator_only and not data["is_owner"]:
+            return render(request, "forbidden.html", status=403)
+        return render(request, template, user=identity.user, **data)
+
+    @app.get("/devices", response_class=HTMLResponse)
+    async def devices_page(request: Request) -> Response:
+        return await _page(request, "devices.html")
+
+    @app.get("/activity", response_class=HTMLResponse)
+    async def activity_page(request: Request) -> Response:
+        return await _page(request, "activity.html")
+
+    @app.get("/clients", response_class=HTMLResponse)
+    async def clients_page(request: Request) -> Response:
+        return await _page(request, "clients.html", operator_only=True)
+
+    @app.get("/operator", response_class=HTMLResponse)
+    async def operator_page(request: Request) -> Response:
+        identity = require_bridge_access(request, settings)
+        data = await _cards_data(identity)
+        if data["profile_error"]:
+            return render(request, "error.html", title="AIOStreams unreachable",
+                          message="The configuration list couldn't load. Try again in a moment.",
+                          severity="warning", status=503)
+        if not data["is_owner"]:
+            return render(request, "forbidden.html", status=403)
+        snapshot = data["snapshot"]
+        data["config_json"] = json.dumps(
+            {
+                "instance": settings.aio_url,
+                "api_key": snapshot.api_key_name,
+                "profiles": [
+                    {"id": p.id, "name": p.name, "pin": bool(p.locked)}
+                    for p in snapshot.profiles
+                ],
+            },
+            indent=2,
+        )
+        mapped = {v.casefold() for v in settings.profile_map.values()}
+        data["unmatched_profiles"] = [
+            p.name for p in snapshot.profiles
+            if p.id and p.name and p.name.casefold() not in mapped
+        ]
+        base = settings.public_url or snapshot.base_url or settings.aio_url
+        # The configure app accepts the real signed-in URL: the uuid and the
+        # hashed password token from GET /user (config-auth.tsx matches
+        # stremio/<uuid>/<token>/configure). Falls back to the bare page when
+        # the instance doesn't return the token.
+        uid = snapshot.uuid or settings.aio_credential.split(":", 1)[0]
+        configure_url = (
+            f"{base}/stremio/{uid}/{snapshot.encrypted_password}/configure"
+            if snapshot.encrypted_password
+            else base
+        )
+        data["api_info"] = {
+            "instance": base,
+            "api_key": snapshot.api_key_name,
+            "profile_count": len(snapshot.profiles),
+            "version": snapshot.version,
+            "configure_url": configure_url,
+        }
+        return render(request, "operator.html", user=identity.user, **data)
+
+    @app.get("/partials/{name}")
+    async def partials(request: Request, name: str) -> Response:
+        """One live card, for the tabs' periodic async refresh."""
+        if name not in {"devices", "activity", "clients"}:
+            return Response(status_code=404)
+        identity = require_bridge_access(request, settings)
+        if name == "clients":
+            data = await _cards_data(identity)
+            if data["profile_error"]:
+                return Response(status_code=503)
+            if not data["is_owner"]:
+                return render(request, "forbidden.html", status=403)
+            return render(request, f"partials/{name}.html", user=identity.user, **data)
         data = await _cards_data(identity)
         if data["profile_error"]:
             # Upstream unreachable: the browser keeps the cards it already has.
             return Response(status_code=503)
-        return render(request, "partials/cards.html", **data)
+        return render(request, f"partials/{name}.html", user=identity.user, **data)
 
     @app.post("/approve")
     async def approve(request: Request) -> Response:

@@ -97,7 +97,8 @@ class Settings:
     remote_user_headers: tuple[str, ...]
     remote_groups_headers: tuple[str, ...]
     profile_map: dict[str, str]
-    logout_url: str  # optional auth-server logout link shown in the navbar
+    logout_url: str  # optional auth-server logout link shown in the sidebar
+    public_url: str  # optional AIOStreams address shown on the landing page
     audit_file: str  # JSONL audit file; default /data/audit.jsonl, empty = memory-only
     user_rate_limit: int  # approvals per user per minute
     ip_rate_limit: int  # requests per client IP per minute
@@ -145,6 +146,7 @@ class Settings:
             ),
             profile_map=_profile_map(_get(env, "PROFILE_MAP")),
             logout_url=_get(env, "LOGOUT_URL").strip(),
+            public_url=_get(env, "PUBLIC_URL").strip().rstrip("/"),
             audit_file=(
                 "/data/audit.jsonl"  # unset: default location
                 if "AUDIT_FILE" not in env and "AUDIT_FILE" not in os.environ

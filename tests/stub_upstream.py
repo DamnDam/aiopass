@@ -82,6 +82,19 @@ CODES = {
 }
 
 
+@app.get("/api/v1/status")
+async def status() -> JSONResponse:
+    return JSONResponse(
+        {
+            "success": True,
+            "data": {
+                "version": "2.42.0",
+                "settings": {"baseUrl": "http://localhost:9001"},
+            },
+        }
+    )
+
+
 @app.get("/api/v1/user")
 async def user() -> JSONResponse:
     return JSONResponse(

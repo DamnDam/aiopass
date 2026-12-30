@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}AIOPass — Operator{% endblock %}
+{% block content %}
+<div id="activity-slot">
+  {% include "partials/activity.html" %}
+</div>
+{% include "partials/missing.html" %}
+{% include "partials/operator_info.html" %}
+{% endblock %}
+{% block scripts %}
+<script>
+  async function refreshCards() {
+    try {
+      const response = await fetch("/partials/activity", { headers: { Accept: "text/html" } });
+      if (!response.ok) return;  // upstream hiccup: keep the current cards
+      document.getElementById("activity-slot").innerHTML = await response.text();
+    } catch {}
+  }
+  setInterval(refreshCards, 30000);
+</script>
+{% endblock %}
