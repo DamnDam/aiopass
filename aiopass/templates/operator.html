@@ -17,13 +17,13 @@
   </div>
 </div>
 {% endif %}
-<div id="activity-slot">
+{% include "partials/operator_info.html" %}
+<div id="activity-slot" class="mt-4">
   {% include "partials/activity.html" %}
 </div>
 <div id="clients-slot" class="mt-4">
   {% include "partials/clients.html" %}
 </div>
-{% include "partials/operator_info.html" %}
 {% endblock %}
 {% block scripts %}
 <script>
