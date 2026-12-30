@@ -73,7 +73,8 @@ class Device:
 class SessionEntry:
     app: str
     device: str
-    profile: str
+    profile: str  # UserName as reported; for the owner this is the config name
+    user_id: str  # UserId; the owner's is the hyphenless configuration UUID
     last_active: str  # ISO timestamp, as reported
     playing: str  # now-playing title, empty when idle
 
@@ -135,7 +136,7 @@ class AIOStreamsClient:
         self._client = httpx.AsyncClient(
             base_url=base_url,
             timeout=httpx.Timeout(timeout),
-            headers={"User-Agent": "aiopass/0.1"},
+            headers={"User-Agent": "AIOPass/0.1"},
             transport=transport,
         )
         self._cached_key_token: str | None = None  # minted lazily, cached until it 401s
@@ -242,6 +243,7 @@ class AIOStreamsClient:
                     app=str(session.get("Client") or "unknown app"),
                     device=str(session.get("DeviceName") or "unknown device"),
                     profile=str(session.get("UserName") or "?"),
+                    user_id=str(session.get("UserId") or ""),
                     last_active=str(session.get("LastActivityDate") or ""),
                     playing=str(playing_item.get("Name")) if isinstance(playing_item, dict) else "",
                 )

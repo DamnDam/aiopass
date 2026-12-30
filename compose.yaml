@@ -1,5 +1,5 @@
-# The aiopass service. Merge it into the compose file that runs your reverse
-# proxy (aiopass must share a network with it; that network's addresses go in
+# The AIOPass service. Merge it into the compose file that runs your reverse
+# proxy (AIOPass must share a network with it; that network's addresses go in
 # TRUSTED_PROXY_CIDR), or run it standalone. Forward-auth wiring and proxy
 # labels are deployment-specific — see docs/example-traefik-authelia.md for a
 # Traefik + Authelia example. Names in <angle brackets> need your values.

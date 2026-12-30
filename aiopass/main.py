@@ -99,7 +99,7 @@ def _flash_context(payload: dict) -> dict:
     if kind == "pin_protected":
         return {
             "severity": "warning",
-            "text": "This profile has a PIN, which aiopass doesn't hold. "
+            "text": "This profile has a PIN, which AIOPass doesn't hold. "
             "Ask the operator to remove it.",
         }
     if kind == "credential":
@@ -276,14 +276,30 @@ def create_app(
                         async with upstream_gate:
                             raw = await upstream.sessions(snapshot.api_key_id)
                         # Only this user's devices; the key sees the whole config.
-                        # The owner profile has no name of its own, so show everything.
                         mine = profile.name.casefold()
                         keep_all = profile.id == ""
+                        # Owner sessions: UserId is the hyphenless config UUID, and
+                        # their UserName is the config name, which is no profile's
+                        # name. Key them to the @default stub for the dropdown.
+                        cred_uuid = settings.aio_credential.split(":", 1)[0]
+                        owner_user_id = cred_uuid.replace("-", "").casefold()
+                        profile_names_lc = {n.casefold() for n in profile_names}
                         sessions = [
                             {
+                                "profile_key": (
+                                    "@default"
+                                    if s.user_id.casefold() == owner_user_id
+                                    or s.profile.casefold() not in profile_names_lc
+                                    else s.profile
+                                ),
+                                "profile": (
+                                    "default"
+                                    if s.user_id.casefold() == owner_user_id
+                                    or s.profile.casefold() not in profile_names_lc
+                                    else s.profile
+                                ),
                                 "app": s.app,
                                 "device": s.device,
-                                "profile": s.profile,
                                 "playing": s.playing,
                                 "last_active_rel": _rel_iso(s.last_active),
                             }

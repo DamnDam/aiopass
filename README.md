@@ -1,16 +1,16 @@
-# aiopass
+# AIOPass
 
 A web page where a family member types the **Quick Connect code** shown on their device (Swiftfin, Findroid, Infuse, Kodi, …), and that device signs in to **their own AIOStreams profile** — without the operator sharing the configuration password or approving codes by hand.
 
-Access is gated by **forward auth** on your reverse proxy: aiopass only serves users whose proxy asserts an identity header and whose groups include the allowed one.
+Access is gated by **forward auth** on your reverse proxy: AIOPass only serves users whose proxy asserts an identity header and whose groups include the allowed one.
 
-**Design:** every family profile is **pre-created once** in the AIOStreams configure page. aiopass only ever issues two upstream calls — list profiles and approve a code — so it **never writes your configuration**. There is no auto-create; an unmapped user gets a page telling them to ask the operator.
+**Design:** every family profile is **pre-created once** in the AIOStreams configure page. AIOPass only ever issues two upstream calls — list profiles and approve a code — so it **never writes your configuration**. There is no auto-create; an unmapped user gets a page telling them to ask the operator.
 
 ```
 device (TV) ── Quick Connect code ──▶ person's browser
       ▲                                │ code + CSRF
       │ polls                          ▼  (forward auth first)
-   /jellyfin ◀── approve as profile ── aiopass ──▶ AIOStreams /api/v1
+   /jellyfin ◀── approve as profile ── AIOPass ──▶ AIOStreams /api/v1
 ```
 
 A concrete reverse-proxy setup (Traefik + Authelia) lives in
@@ -26,12 +26,12 @@ instead of building if you prefer:
 
 ## Setup
 
-1. **Create the profiles.** AIOStreams app → **Profiles**: one per family member, each with its own history (`own`) and **no PIN** (forward auth is the gate; aiopass refuses PIN-protected profiles). Note each profile's **name** — it must match the mapping below. The configuration's own profile is reachable only by an explicit `@default` mapping; think twice, that profile sees everything.
+1. **Create the profiles.** AIOStreams app → **Profiles**: one per family member, each with its own history (`own`) and **no PIN** (forward auth is the gate; AIOPass refuses PIN-protected profiles). Note each profile's **name** — it must match the mapping below. The configuration's own profile is reachable only by an explicit `@default` mapping; think twice, that profile sees everything.
 2. **Credential.** `AIO_CREDENTIAL` is the configuration's `uuid:password` (Basic auth; an alias is accepted in place of the uuid). Copy the UUID from the configure page's Configuration section. Everything the configure page can do, this credential can do — keep it in a Docker secret (`AIO_CREDENTIAL_FILE`, one line `uuid:password`, chmod 600), never in compose plaintext. Rotating the AIOStreams password means rotating this secret too.
 3. **Deploy.** Merge `compose.yaml` into the stack that runs your reverse proxy (or run it standalone, as long as the proxy reaches it), fill in the `<placeholders>`, then `docker compose up -d --build aiopass`.
 4. **Wire the proxy.** Whatever terminates TLS must:
-   - run forward auth in front of aiopass and **forward the two identity headers** aiopass reads (configurable, see table) — names depend on your auth server;
-   - place aiopass on a network whose addresses you put in `TRUSTED_PROXY_CIDR` (that is what makes the identity headers trustworthy);
+   - run forward auth in front of AIOPass and **forward the two identity headers** AIOPass reads (configurable, see table) — names depend on your auth server;
+   - place AIOPass on a network whose addresses you put in `TRUSTED_PROXY_CIDR` (that is what makes the identity headers trustworthy);
    - optionally route `/healthz` without forward auth for uptime checks.
 
 ## Configuration
@@ -57,7 +57,7 @@ instead of building if you prefer:
 
 - **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
 - **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; aiopass mints its token itself (cached in memory, re-minted if rotated). Without a key the card shows only a helper message saying to create one — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` gets an extra profile dropdown to filter all devices by profile.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; AIOPass mints its token itself (cached in memory, re-minted if rotated). Without a key the card shows only a helper message saying to create one — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by; the configuration's own devices are labelled `default` (their session name is the config name, which AIOPass hides).
 
 There is deliberately **no "sign out all devices" button**: device tokens are stateless, and the only per-profile revocation lever is a lasting PIN change, which would break PIN-less profiles. Signing devices out means changing the configuration password (signs out everything, aiopass included).
 

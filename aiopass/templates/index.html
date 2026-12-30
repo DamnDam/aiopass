@@ -48,6 +48,7 @@
       {% if is_owner and profile_names %}
       <select id="profile-filter" class="form-select form-select-sm w-auto" aria-label="Filter by profile">
         <option value="">All profiles</option>
+        <option value="@default">default</option>
         {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
       </select>
       {% endif %}
@@ -61,7 +62,7 @@
         <thead><tr><th>Profile</th><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr></thead>
         <tbody>
         {% for s in sessions %}
-        <tr data-profile="{{ s.profile }}">
+        <tr data-profile="{{ s.profile_key }}">
           <td>{{ s.profile }}</td>
           <td>{{ s.app }}</td>
           <td>{{ s.device }}</td>

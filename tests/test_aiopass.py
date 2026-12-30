@@ -42,6 +42,7 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert "Living Room TV" in response.text  # Alice's session row
     assert "Some Movie" in response.text  # now playing
     assert "iPad" not in response.text  # Samantha's device stays hidden
+    assert "Damien's Config" not in response.text  # config name never shown
 
 
 async def test_unmapped_user_sees_no_devices_card(make_app):
@@ -199,8 +200,13 @@ async def test_owner_gets_profile_dropdown(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert "profile-filter" in response.text
+    assert "<option value=\"@default\">default</option>" in response.text
     assert "<option value=\"Alice\">Alice</option>" in response.text
     assert "<option value=\"Samantha\">Samantha</option>" in response.text
+    # The owner's own devices are keyed to the @default stub, config name hidden.
+    assert 'data-profile="@default"' in response.text
+    assert "Office PC" in response.text
+    assert ">default</td>" in response.text
     # Non-owner users get no dropdown.
     async with client_for(app) as client:
         response = await client.get("/", headers={"Remote-User": "bob", "Remote-Groups": "family"})

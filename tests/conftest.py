@@ -68,9 +68,23 @@ KEY = {"id": "keyid123", "name": "aiopass", "createdAt": "2026-01-01T00:00:00Z"}
 NOW_ISO = datetime.now(UTC).isoformat()
 NOW_MS = int(datetime.now(UTC).timestamp() * 1000)
 
+# The owner's UserId is the hyphenless configuration UUID (profileUserId with
+# an empty profile id); its UserName is the configuration name, not a profile.
+OWNER_USER_ID = "018f1a2b3c4d5e6f7a8b9c0d1e2f3a4b"
+
 SESSIONS: list[dict[str, Any]] = [
     {
+        "Id": "s0",
+        "UserId": OWNER_USER_ID,
+        "UserName": "Damien's Config",
+        "Client": "Swiftfin",
+        "DeviceName": "Office PC",
+        "LastActivityDate": NOW_ISO,
+        "NowPlayingItem": None,
+    },
+    {
         "Id": "s1",
+        "UserId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
         "UserName": "Alice",
         "Client": "Swiftfin",
         "DeviceName": "Living Room TV",
@@ -79,6 +93,7 @@ SESSIONS: list[dict[str, Any]] = [
     },
     {
         "Id": "s2",
+        "UserId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2",
         "UserName": "Samantha",
         "Client": "Infuse",
         "DeviceName": "iPad",

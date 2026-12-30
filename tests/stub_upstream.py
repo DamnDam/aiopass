@@ -34,7 +34,19 @@ KEY_TOKEN = "stub-key-token"
 NOW = datetime.now(UTC).isoformat()
 SESSIONS = [
     {
+        # Owner device: UserId is the hyphenless credential UUID ("u:p" -> "u"),
+        # UserName is the configuration name.
+        "Id": "s0",
+        "UserId": "u",
+        "UserName": "My Config",
+        "Client": "Swiftfin",
+        "DeviceName": "Office PC",
+        "LastActivityDate": NOW,
+        "NowPlayingItem": None,
+    },
+    {
         "Id": "s1",
+        "UserId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
         "UserName": "Alice",
         "Client": "Swiftfin",
         "DeviceName": "Living Room TV",
@@ -43,6 +55,7 @@ SESSIONS = [
     },
     {
         "Id": "s2",
+        "UserId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2",
         "UserName": "Samantha",
         "Client": "Infuse",
         "DeviceName": "iPad",
