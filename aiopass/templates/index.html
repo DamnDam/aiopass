@@ -51,7 +51,7 @@
       const response = await fetch(approveForm.action, {
         method: "POST",
         body: new FormData(approveForm),
-        headers: { "X-Requested-With": "fetch" },
+        headers: { "X-Requested-With": "fetch", "Accept": "application/json" },
       });
       let data;
       try {

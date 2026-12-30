@@ -425,7 +425,10 @@ def create_app(
         # The page submits with fetch: errors come back as JSON and render as
         # a toast on the dashboard instead of a full page. No-JS fallback
         # keeps the redirect/page behaviour.
-        wants_json = request.headers.get("x-requested-with") == "fetch"
+        wants_json = (
+            request.headers.get("x-requested-with") == "fetch"
+            or "application/json" in request.headers.get("accept", "")
+        )
 
         def finish(payload: dict):
             return json_flash(payload, identity) if wants_json \

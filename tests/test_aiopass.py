@@ -213,6 +213,19 @@ async def test_nojs_fallback_still_redirects(make_app):
     assert response.status_code == 303
 
 
+async def test_accept_json_header_also_gets_json(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "Accept": "application/json"},
+            data={"code": "999999", "csrf": token},
+        )
+    assert response.status_code == 409
+    assert response.json()["ok"] is False
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
