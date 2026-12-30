@@ -129,11 +129,12 @@
     event.preventDefault();
     const button = approveForm.querySelector("button");
     button.disabled = true;
+    const data = new FormData(approveForm);  // read the code before clearing
     approveForm.querySelector("input[name=code]").value = "";
     try {
       const response = await fetch(approveForm.action, {
         method: "POST",
-        body: new FormData(approveForm),
+        body: data,
         headers: { "X-Requested-With": "fetch", "Accept": "application/json" },
       });
       if (response.ok) {
