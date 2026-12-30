@@ -9,13 +9,20 @@
     <p class="text-body-secondary mb-0">Couldn't load profile information. <a href="/">Retry</a></p>
     {% elif profile %}
     <p class="mb-1">Devices you sign in will use the profile
-      <span class="badge text-bg-success">{{ profile.name }}</span></p>
+      <span class="badge text-bg-success">{{ profile.name or "default" }}</span></p>
     <p class="text-body-secondary small mb-0">Its watch history is separate from everyone else's.</p>
+    {% else %}
+    {% if wanted == "@default" %}
+    <p class="mb-1"><span class="badge text-bg-warning">Not available</span>
+      This instance doesn't allow mapping to the default profile.</p>
+    <p class="text-body-secondary small mb-0">Ask the operator to enable ALLOW_OWNER_PROFILE or map you to a named profile.
+      {% if known_profiles %}Existing profiles: {{ known_profiles }}.{% endif %}</p>
     {% else %}
     <p class="mb-1"><span class="badge text-bg-warning">No profile yet</span>
       Your account doesn't map to a profile{% if wanted and wanted != user %} (looked for “{{ wanted }}”){% endif %}.</p>
     <p class="text-body-secondary small mb-0">Ask the operator to create a profile named “{{ wanted }}”.
       {% if known_profiles %}Existing profiles: {{ known_profiles }}.{% endif %}</p>
+    {% endif %}
     {% endif %}
   </div>
 </div>

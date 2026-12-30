@@ -16,7 +16,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import (
+    HTMLResponse,
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+)
 from fastapi.templating import Jinja2Templates
 
 from . import __version__
@@ -24,6 +29,7 @@ from .authz import Forbidden, require_bridge_access
 from .config import Settings
 from .ratelimit import SlidingWindowLimiter
 from .upstream import (
+    OWNER_SENTINEL,
     AIOStreamsClient,
     InvalidCode,
     PinProtected,
@@ -87,6 +93,12 @@ def _flash_context(payload: dict) -> dict:
             "text": "Enter the six-digit code exactly as your device shows it.",
         }
     if kind == "profile_missing":
+        if profile == OWNER_SENTINEL:
+            return {
+                "severity": "warning",
+                "text": "This instance doesn't allow mapping to the default profile. "
+                "Ask the operator to enable ALLOW_OWNER_PROFILE or map you to a named profile.",
+            }
         text = f'Your profile isn\'t created yet. Ask the operator to add a profile named "{profile}".'
         if known:
             text += f" Existing profiles: {known}."
@@ -233,6 +245,12 @@ def create_app(
     async def healthz() -> JSONResponse:
         return JSONResponse({"status": "ok"})
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():
+        # AIOStreams' logo; served as SVG regardless of the .ico name.
+        return FileResponse(Path(__file__).parent / "static" / "favicon.svg",
+                            media_type="image/svg+xml")
+
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
         identity = require_bridge_access(request, settings)
@@ -254,7 +272,9 @@ def create_app(
             known = ", ".join(
                 sorted({p.name for p in snapshot.profiles if p.id and p.name})
             )
-            profile = find_profile(snapshot.profiles, wanted)
+            profile = find_profile(
+                snapshot.profiles, wanted, allow_owner=settings.allow_owner_profile
+            )
             devices_visible = profile is not None
             if profile:
                 if snapshot.api_key_id:
@@ -262,7 +282,9 @@ def create_app(
                         async with upstream_gate:
                             raw = await upstream.sessions(snapshot.api_key_id)
                         # Only this user's devices; the key sees the whole config.
+                        # The owner profile has no name of its own, so show everything.
                         mine = profile.name.casefold()
+                        keep_all = profile.id == ""
                         sessions = [
                             {
                                 "app": s.app,
@@ -272,7 +294,7 @@ def create_app(
                                 "last_active_rel": _rel_iso(s.last_active),
                             }
                             for s in raw
-                            if s.profile.casefold() == mine
+                            if keep_all or s.profile.casefold() == mine
                         ]
                     except UpstreamError:
                         sessions_error = True
@@ -356,7 +378,9 @@ def create_app(
         async with upstream_gate:
             try:
                 snapshot = await upstream.config_snapshot()
-                profile = find_profile(snapshot.profiles, wanted)
+                profile = find_profile(
+                    snapshot.profiles, wanted, allow_owner=settings.allow_owner_profile
+                )
                 if profile is None:
                     known = ", ".join(
                         sorted({p.name for p in snapshot.profiles if p.id and p.name})
@@ -401,7 +425,7 @@ def create_app(
         return redirect_with_flash(
             {
                 "kind": "approved",
-                "profile": profile.name,
+                "profile": profile.name or "the default profile",
                 "device": f"{device.app} on {device.name}" if device.app else device.name,
             },
             identity,

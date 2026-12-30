@@ -6,7 +6,7 @@ import base64
 import logging
 
 from aiopass.ratelimit import SlidingWindowLimiter
-from aiopass.upstream import Profile, find_profile
+from aiopass.upstream import OWNER_SENTINEL, Profile, find_profile
 
 from .conftest import BRIDGE_HEADERS, client_for, get_csrf
 
@@ -193,6 +193,39 @@ async def test_owner_profile_never_matches(make_app):
     assert "No profile yet" in response.text
 
 
+async def test_owner_mapping_disabled_by_default(make_app):
+    app, stub = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+        assert "doesn't allow mapping to the default profile" in response.text
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "ALLOW_OWNER_PROFILE" in dashboard.text
+    assert stub.approve_calls() == []
+
+
+async def test_owner_mapping_opt_in(make_app):
+    app, stub = make_app(
+        {"PROFILE_MAP": "alice=@default", "ALLOW_OWNER_PROFILE": "true"}
+    )
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+        assert "default" in response.text  # the badge label
+        # Owner sees the whole config's devices.
+        assert "Living Room TV" in response.text and "iPad" in response.text
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        assert response.status_code == 303
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "signed in as the default profile" in dashboard.text
+    assert stub.approve_calls()[-1]["body"] == {"code": "111111", "profile": ""}
+
+
 async def test_pin_profile_refused(make_app):
     app, stub = make_app()
     async with client_for(app) as client:
@@ -294,6 +327,14 @@ async def test_logs_never_contain_code_or_credential(make_app, caplog):
     assert "master-s3cret" not in joined
     assert "result=approved" in joined
     assert "result=code-invalid" in joined
+
+
+def test_find_profile_owner_rules():
+    profiles = [Profile(id="", name="", locked=False), Profile(id="sam", name="Sam", locked=False)]
+    assert find_profile(profiles, OWNER_SENTINEL) is None  # opt-in required
+    assert find_profile(profiles, OWNER_SENTINEL, allow_owner=True) is not None
+    assert find_profile(profiles, "", allow_owner=True) is None  # id match still denied
+    assert find_profile(profiles, "Owner Config", allow_owner=True) is None
 
 
 def test_find_profile_rules():
