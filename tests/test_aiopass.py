@@ -983,15 +983,24 @@ async def test_operator_targets_owner_profile(make_app):
     assert stub.approve_calls()[-1]["body"] == {"code": "111111"}
 
 
-def test_data_mount_enforced(make_app, monkeypatch):
+def test_data_mount_enforced(make_app, monkeypatch, tmp_path):
     """The audit always persists to /data — refuse to start without a mount."""
+    import os
     from aiopass.config import Settings
     from aiopass.main import create_app
 
+    real_ismount = os.path.ismount
+    monkeypatch.setattr(
+        "aiopass.main.os.path.ismount",
+        lambda p: False if str(p) == "/data" else real_ismount(p),
+    )
     with pytest.raises(RuntimeError, match="not a mountpoint"):
-        create_app(Settings.from_env(BASE_ENV))  # this host has no /data mount
-    # With a mount present it starts (and builds its own AuditLog).
+        create_app(Settings.from_env(BASE_ENV))
+    # With a mount present it starts (and builds its own AuditLog) — stores
+    # pointed at tmp so the sandbox never touches a real /data.
     monkeypatch.setattr("aiopass.main.os.path.ismount", lambda p: True)
+    monkeypatch.setattr("aiopass.main.MAPPING_DB_PATH", str(tmp_path / "mapping.db"))
+    monkeypatch.setattr("aiopass.main.AUDIT_PATH", str(tmp_path / "audit.jsonl"))
     create_app(Settings.from_env(BASE_ENV))
 
 
