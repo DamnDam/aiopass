@@ -46,7 +46,7 @@ async def test_audit_records_approvals_and_failures(make_app):
             "/approve", headers=BRIDGE_HEADERS, data={"code": "999999", "csrf": token}
         )
         dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
-    assert "code-invalid" in dashboard.text
+    assert "invalid-code" in dashboard.text
 
 
 async def test_audit_user_sees_only_own_events(make_app):
@@ -69,7 +69,7 @@ async def test_audit_user_sees_only_own_events(make_app):
         dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert 'text-bg-success">approved' in dashboard.text  # her own approval
     assert ">bob<" not in dashboard.text  # bob's rows stay hidden
-    assert "code-invalid" not in dashboard.text  # including his failure
+    assert "invalid-code" not in dashboard.text  # including his failure
 
 
 async def test_audit_owner_sees_every_user(make_app):
@@ -1138,7 +1138,7 @@ async def test_logs_never_contain_code_or_credential(make_app, caplog):
     assert "222222" not in joined
     assert "master-s3cret" not in joined
     assert "result=approved" in joined
-    assert "result=code-invalid" in joined
+    assert "result=invalid-code" in joined
 
 
 def test_find_profile_owner_rules():

@@ -192,7 +192,7 @@ def _rel_iso(iso: str) -> str:
 def _failure_flash(exc: UpstreamError) -> tuple[dict, str]:
     """Map an upstream failure to (flash payload, log result tag)."""
     if isinstance(exc, InvalidCode):
-        return {"kind": "invalid_code"}, "code-invalid"
+        return {"kind": "invalid_code"}, "invalid-code"
     if isinstance(exc, PinProtected):
         return {"kind": "pin_protected"}, "pin-protected"
     if isinstance(exc, UpstreamRejectedCredential):
