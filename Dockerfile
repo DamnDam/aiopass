@@ -14,6 +14,12 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
+# Build identity, shown in the page footer (docker build --build-arg).
+ARG GIT_SHA=dev
+ARG GIT_DATE=
+ENV AIOPASS_BUILD_SHA=${GIT_SHA} \
+    AIOPASS_BUILD_DATE=${GIT_DATE}
+
 COPY aiopass/ ./aiopass/
 
 # Numeric user: no passwd entry needed to run.

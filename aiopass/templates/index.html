@@ -47,7 +47,7 @@
       <h1 class="h5 card-title mb-0">Devices</h1>
       {% if is_owner and profile_names %}
       <select id="profile-filter" class="form-select form-select-sm w-auto" aria-label="Filter by profile">
-        <option value="@default">default</option>
+        <option value="@default">@default</option>
         {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
         <option value="">All profiles</option>
       </select>

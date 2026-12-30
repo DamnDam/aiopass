@@ -176,6 +176,11 @@ class UpstreamStub:
         if request.url.path == "/jellyfin/Sessions":
             if call["token"] != "key-token-1":
                 return httpx.Response(401, json={"Message": "Unauthorized"})
+            if request.url.params.get("ControllableByUserId") is not None:
+                # Devices that registered via Capabilities but never streamed.
+                return httpx.Response(
+                    200, json=[*(dict(s) for s in SESSIONS), dict(IDLE_DEVICES[0])]
+                )
             return httpx.Response(200, json=[dict(s) for s in SESSIONS])
         if request.url.path == "/api/v1/jellyfin/quickconnect/approve":
             code = (call["body"] or {}).get("code")
@@ -238,3 +243,17 @@ async def get_csrf(client: httpx.AsyncClient) -> str:
     token = client.cookies.get("aiopass.csrf")
     assert token
     return token
+
+IDLE_DEVICES: list[dict[str, Any]] = [
+    {
+        # Registered via Capabilities, never streamed: only in the
+        # ControllableByUserId listing. Belongs to the Samantha profile.
+        "Id": "s3",
+        "UserId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa3",
+        "UserName": "Samantha",
+        "Client": "AIOStreams Android TV",
+        "DeviceName": "Family Tablet",
+        "LastActivityDate": NOW_ISO,
+        "NowPlayingItem": None,
+    }
+]

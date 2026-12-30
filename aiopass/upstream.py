@@ -208,22 +208,49 @@ class AIOStreamsClient:
         )
 
     async def sessions(self, key_id: str) -> list[SessionEntry]:
-        """Recent device sessions of the whole configuration (needs an API key)."""
+        """Recent device sessions of the whole configuration (needs an API key).
+
+        Mirrors what the AIOStreams configure page shows: the plain Sessions
+        list only covers devices with watch rows (they streamed something),
+        while the ControllableByUserId variant also returns devices that merely
+        registered themselves via /Sessions/Capabilities. Merging both gives
+        every signed-in device, keeping real activity times where they exist.
+        """
         for attempt in (1, 2):
             token = await self._mint_key_token(key_id)
+            headers = {"X-MediaBrowser-Token": token}
             try:
-                response = await self._client.get(
-                    SESSIONS_PATH, headers={"X-MediaBrowser-Token": token}
+                streamed = await self._client.get(SESSIONS_PATH, headers=headers)
+                registered = await self._client.get(
+                    SESSIONS_PATH, params={"ControllableByUserId": "1"}, headers=headers
                 )
             except httpx.HTTPError as exc:
                 raise UpstreamUnavailable(f"sessions call failed: {exc}") from exc
-            if response.status_code == 200:
-                return self._parse_sessions(response)
-            if response.status_code == 401 and attempt == 1:
+            if streamed.status_code == 401 and attempt == 1:
                 self._cached_key_token = None  # key rotated; mint a fresh token once
                 continue
-            raise UpstreamUnavailable(f"sessions -> HTTP {response.status_code}")
+            if streamed.status_code != 200 or registered.status_code != 200:
+                raise UpstreamUnavailable(
+                    f"sessions -> HTTP {streamed.status_code}/{registered.status_code}"
+                )
+            merged = self._merge_sessions(
+                self._parse_sessions(streamed), self._parse_sessions(registered)
+            )
+            return merged
         raise UpstreamUnavailable("sessions call did not answer")
+
+    @staticmethod
+    def _merge_sessions(
+        streamed: list[SessionEntry], registered: list[SessionEntry]
+    ) -> list[SessionEntry]:
+        """Watch rows win (accurate times and now-playing); registry fills the rest."""
+
+        def key(entry: SessionEntry) -> tuple[str, str, str]:
+            return (entry.app, entry.device, entry.user_id)
+
+        merged = {key(entry): entry for entry in registered}
+        merged.update({key(entry): entry for entry in streamed})
+        return list(merged.values())
 
     @staticmethod
     def _parse_sessions(response: httpx.Response) -> list[SessionEntry]:

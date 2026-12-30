@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -199,8 +200,13 @@ def create_app(
         openapi_url=None,
     )
 
+    build_sha = os.environ.get("AIOPASS_BUILD_SHA", "dev")
+    build_date = os.environ.get("AIOPASS_BUILD_DATE", "")
+
     def render(request: Request, name: str, status: int = 200, **context):
         context.setdefault("logout_url", settings.logout_url)
+        context.setdefault("build_sha", build_sha)
+        context.setdefault("build_date", build_date)
         return templates.TemplateResponse(
             request=request, name=name, context=context, status_code=status
         )

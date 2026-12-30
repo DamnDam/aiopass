@@ -43,6 +43,7 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert "Some Movie" in response.text  # now playing
     assert "iPad" not in response.text  # Samantha's device stays hidden
     assert "Damien's Config" not in response.text  # config name never shown
+    assert "AIOPass · build dev" in response.text  # footer (no build args locally)
 
 
 async def test_unmapped_user_sees_no_devices_card(make_app):
@@ -63,7 +64,7 @@ async def test_sessions_use_minted_api_key_token_once(make_app):
     assert len(stub.mint_calls()) == 1
     assert stub.mint_calls()[0]["body"] == {"id": "keyid123"}
     sessions_calls = stub.calls_to("/jellyfin/Sessions")
-    assert len(sessions_calls) == 2
+    assert len(sessions_calls) == 4  # plain + registry listing, twice
     assert sessions_calls[0]["token"] == "key-token-1"
 
 
@@ -200,9 +201,13 @@ async def test_owner_gets_profile_dropdown(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert "profile-filter" in response.text
-    assert "<option value=\"@default\">default</option>" in response.text
+    assert "<option value=\"@default\">@default</option>" in response.text
     assert "<option value=\"Alice\">Alice</option>" in response.text
     assert "<option value=\"Samantha\">Samantha</option>" in response.text
+    # Devices that only registered (never streamed) still appear, keyed to
+    # their profile from the Capabilities registry.
+    assert "Family Tablet" in response.text
+    assert 'data-profile="Samantha"' in response.text
     # The owner's own devices are keyed to the @default stub, config name hidden;
     # the filter starts on the signed-in profile, not "All profiles".
     assert 'data-profile="@default"' in response.text
