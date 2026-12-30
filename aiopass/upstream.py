@@ -249,12 +249,19 @@ class AIOStreamsClient:
         return entries
 
     async def approve(self, code: str, profile_id: str) -> Device:
-        """Bind a waiting Quick Connect code to a profile."""
+        """Bind a waiting Quick Connect code to a profile.
+
+        The owner profile (id '') must send no profile field at all: upstream
+        treats "absent" as the owner and its schema rejects the empty string.
+        """
+        body: dict[str, str] = {"code": code}
+        if profile_id:
+            body["profile"] = profile_id
         try:
             response = await self._client.post(
                 "/api/v1/jellyfin/quickconnect/approve",
                 headers={"Authorization": self._auth},
-                json={"code": code, "profile": profile_id},
+                json=body,
             )
         except httpx.HTTPError as exc:
             raise UpstreamUnavailable(f"approve call failed: {exc}") from exc

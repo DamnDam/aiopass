@@ -219,7 +219,8 @@ async def test_owner_mapping_via_sentinel(make_app):
         assert response.status_code == 303
         dashboard = await client.get("/", headers=BRIDGE_HEADERS)
     assert "signed in as the default profile" in dashboard.text
-    assert stub.approve_calls()[-1]["body"] == {"code": "111111", "profile": ""}
+    # The owner profile omits the field entirely; "" would be rejected upstream.
+    assert stub.approve_calls()[-1]["body"] == {"code": "111111"}
 
 
 async def test_pin_profile_refused(make_app):
