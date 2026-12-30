@@ -86,8 +86,8 @@ docker compose up -d
 ```
 
 The default [`compose.yaml`](compose.yaml) **pulls the published image**
-(`ghcr.io/damndam/aiopass:1` — follows releases; `:1.0` pins the minor,
-`:1.0.0` pins exactly). For building from source instead, use
+(`ghcr.io/damndam/aiopass:0` — follows releases; `:0.2` pins the minor,
+`:0.2.0` pins exactly). For building from source instead, use
 [`compose.dev.yaml`](compose.dev.yaml). Fill in the placeholders:
 
 - `AIO_URL` — your AIOStreams base URL (public or internal)

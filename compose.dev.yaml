@@ -1,6 +1,6 @@
 # Development compose: builds the image from source instead of pulling, with
 # relaxed values for a local test setup. For deployment use compose.yaml
-# (pulls ghcr.io/damndam/aiopass:1) and fill in your real values there.
+# (pulls ghcr.io/damndam/aiopass:0) and fill in your real values there.
 
 services:
   aiopass:

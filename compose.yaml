@@ -8,7 +8,7 @@
 
 services:
   aiopass:
-    image: ghcr.io/damndam/aiopass:1   # follows releases; use 1.0 to pin the minor
+    image: ghcr.io/damndam/aiopass:0   # follows releases; use 0.2 to pin the minor
     container_name: aiopass
     restart: unless-stopped
     environment:
