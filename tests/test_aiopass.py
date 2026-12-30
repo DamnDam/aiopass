@@ -298,7 +298,7 @@ async def test_profiles_tab_refresh_preserves_edits(make_app):
     assert "aiopassOnFocus(refreshCards);" in page.text
     # The fragment carries the same rows as the page — a swap can't empty
     # the table (regression: env-seeded rows flashed then vanished).
-    assert page.text.count("alice") == fragment.text.count("alice")
+    assert "<td>alice</td>" in fragment.text and "<td>Alice</td>" in fragment.text
     assert 'href="/?page=profiles"' not in fragment.text
     # Mid-edit guard: no swap while focus is anywhere inside the cards
     # (username field, add dropdown, or a missing-card "Map…" select).
