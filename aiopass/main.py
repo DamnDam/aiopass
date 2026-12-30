@@ -149,6 +149,12 @@ def _flash_context(payload: dict) -> dict:
             "severity": "danger",
             "text": "That profile doesn't exist in AIOStreams.",
         }
+    if kind == "mapping_seeded":
+        return {
+            "severity": "warning",
+            "text": f"{profile or 'That user'} comes from PROFILE_MAP — remove the "
+            "env line (and restart) to drop this mapping.",
+        }
     return {
         "severity": "danger",
         "text": "The bridge couldn't complete the request. Try again in a moment; "
@@ -368,6 +374,7 @@ def create_app(
         "upstream_rate_limited": 429,
         "upstream": 503,
         "mapping_bad_profile": 404,
+        "mapping_seeded": 409,
     }
 
     def json_flash(payload: dict, identity) -> Response:
@@ -784,6 +791,11 @@ def create_app(
                           message="Open the Profiles page and submit the form again.",
                           severity="warning")
         user = str(form.get("user") or "").strip()
+        if mapping.source(user) == "seed":
+            return redirect_with_flash(
+                {"kind": "mapping_seeded", "profile": user}, identity,
+                path="/profiles",
+            )
         if mapping.remove(user):
             audit.record(user=user, ip=identity.ip, result="mapping-removed")
             logger.info(

@@ -601,6 +601,27 @@ async def test_operator_can_add_and_remove_mappings(make_app):
         assert "mapping-added" in activity.text and "mapping-removed" in activity.text
 
 
+async def test_removing_env_seeded_mapping_is_refused(make_app):
+    """PROFILE_MAP rows can't be trashed in the UI — the env line owns them."""
+    app, _ = make_app()  # BASE_ENV seeds alice=Alice, ada=Samantha
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/profiles/remove",
+            headers=BRIDGE_HEADERS,
+            data={"user": "ada", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert "comes from PROFILE_MAP" in view.text
+        # The mapping is untouched — a fresh load still shows the row.
+        clean = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert "<td>ada</td>" in clean.text and "<td>Samantha</td>" in clean.text
+        activity = await client.get("/partials/activity", headers=BRIDGE_HEADERS)
+        assert "mapping-removed" not in activity.text
+
+
 async def test_removing_unmatched_user_dismisses_it(make_app):
     app, _ = make_app()
     carl = {"Remote-User": "carl", "Remote-Groups": "family"}

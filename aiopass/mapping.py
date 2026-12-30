@@ -52,6 +52,13 @@ class MappingStore:
         ).fetchone()
         return row[0] if row else None
 
+    def source(self, user: str) -> str | None:
+        """Where a mapping came from: seed | manual | auto (None: unmapped)."""
+        row = self._db.execute(
+            "SELECT source FROM mappings WHERE user = ?", (user,)
+        ).fetchone()
+        return row[0] if row else None
+
     def all(self) -> dict[str, str]:
         rows = self._db.execute("SELECT user, profile FROM mappings").fetchall()
         return {user: profile for user, profile in rows}
