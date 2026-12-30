@@ -90,8 +90,8 @@ body {
   background-color: rgba(72, 187, 120, 0.18) !important;
 }
 .badge.text-bg-warning {
-  --bs-badge-color: #faf089;
-  background-color: rgba(236, 178, 46, 0.18) !important;
+  --bs-badge-color: #113d13;
+  background-color: #facc15 !important;
 }
 .badge.text-bg-danger {
   --bs-badge-color: #fed7d7;

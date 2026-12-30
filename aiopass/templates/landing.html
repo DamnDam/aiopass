@@ -35,7 +35,8 @@
       {% if is_owner %}
       <div class="col-auto">
         <select name="target" class="form-select" aria-label="Profile to approve for">
-          <option value="">{{ owner_name or "@default" }}</option>
+          <option value="">My profile ({{ profile.name }})</option>
+          <option value="@default">{{ owner_name or "@default" }} (config)</option>
           {% for name in profile_names %}
           <option value="{{ name }}">{{ name }}</option>
           {% endfor %}
@@ -99,7 +100,7 @@
   // body isn't trusted for user-facing text. Without JS the form posts
   // natively and the answers render as pages.
   const APPROVE_MESSAGES = {
-    400: ["warning", "Enter the six-digit code exactly as your device shows it."],
+    400: ["danger", "Enter the six-digit code exactly as your device shows it."],
     403: ["warning", "Session expired. Reload the page and try again."],
     404: ["warning", "Your profile isn't set up yet. "
          + "Ask the operator to map your account."],

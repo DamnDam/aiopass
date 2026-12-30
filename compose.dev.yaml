@@ -12,17 +12,17 @@ services:
       AIO_URL: http://aiostreams:3000
       AIO_CREDENTIAL_FILE: /run/secrets/aio_credential
       ALLOWED_GROUP: family
+      OPERATOR_GROUP: admins
       # Optional: auth username -> AIOStreams profile name (default: username)
       # PROFILE_MAP: alice=Alice,bob=Samantha
       TRUSTED_PROXY_CIDR: 172.20.0.0/16
-      # Empty: memory-only audit; nothing touches the container filesystem
-      AUDIT_FILE: ""
     secrets:
       - aio_credential
     networks: [proxy]
     user: "65532:65532"
     read_only: true
-    tmpfs: [/tmp]
+    # The audit always persists to /data; tmpfs keeps it in RAM for dev.
+    tmpfs: [/tmp, /data]
     cap_drop: [ALL]
     security_opt: [no-new-privileges: true]
     # Healthcheck is inherited from the image's HEALTHCHECK (with start-period).

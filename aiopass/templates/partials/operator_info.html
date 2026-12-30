@@ -1,13 +1,5 @@
-{# Operator: config render, AIOStreams API info, unmapped profiles, notes. #}
-<div class="card mb-4">
-  <div class="card-body">
-    <h1 class="h5 card-title mb-2">Configuration</h1>
-    <p class="text-body-secondary small mb-3">What AIOPass sees of your AIOStreams configuration — read-only.</p>
-    <pre class="config-json">{{ config_json }}</pre>
-  </div>
-</div>
-
-<div class="row g-4">
+{# Operator: AIOStreams API info and notes. #}
+<div class="row gx-4 mt-4">
   <div class="col-lg-6">
     <div class="card h-100">
       <div class="card-body">
@@ -26,22 +18,6 @@
       </div>
     </div>
   </div>
-  <div class="col-lg-6">
-    <div class="card h-100">
-      <div class="card-body">
-        <h1 class="h5 card-title mb-2">Unmapped profiles</h1>
-        {% if unmatched_profiles %}
-        <p class="text-body-secondary small mb-2">Config profiles no one is mapped to. Add entries to
-          <code>PROFILE_MAP</code> (or map a user to <code>@default</code>):</p>
-        <ul class="mb-0 ps-3">
-          {% for name in unmatched_profiles %}<li><span class="badge text-bg-secondary">{{ name }}</span></li>{% endfor %}
-        </ul>
-        {% else %}
-        <p class="text-body-secondary mb-0">Every profile has a mapping (or nobody needs one yet).</p>
-        {% endif %}
-      </div>
-    </div>
-  </div>
 </div>
 
 <div class="card mt-4">
@@ -49,8 +25,7 @@
     <h1 class="h5 card-title mb-2">Operator notes</h1>
     <ul class="text-body-secondary mb-2 ps-3">
       <li>Add users to <code>PROFILE_MAP</code> (<code>user=Profile</code>, comma-separated) and recreate the container.</li>
-      <li>Map yourself to <code>@default</code> for operator powers: approve for any profile, see all activity and clients.</li>
-      <li>The audit file (<code>AUDIT_FILE</code>, default <code>/data/audit.jsonl</code>) needs the <code>aiopass-data</code> volume.</li>
+      <li>The audit trail persists to <code>/data/audit.jsonl</code> — keep the <code>aiopass-data</code> volume mounted.</li>
       <li>Device sign-out is all-or-nothing: change the config password to sign everything out.</li>
     </ul>
     <p class="mb-0">

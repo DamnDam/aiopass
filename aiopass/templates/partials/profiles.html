@@ -1,0 +1,26 @@
+{# Profile ↔ user table — operator only, on the Profiles tab. #}
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-2">Profiles</h1>
+    <p class="text-body-secondary small mb-2">Each AIOStreams profile and the user mapped to it.</p>
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Profile</th><th>User</th></tr></thead>
+      <tbody>
+      {% for row in profile_rows %}
+      <tr>
+        <td>
+          {% if row.profile %}{{ row.profile }}{% else %}<span class="badge text-bg-warning">missing</span>{% endif %}
+        </td>
+        <td>
+          {% if row.user %}{{ row.user }}{% else %}<span class="badge text-bg-warning">missing</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <a class="btn btn-outline-secondary btn-sm mt-2"
+       href="{{ configure_url }}/?page=profiles" target="_blank" rel="noopener">
+      Edit profiles in AIOStreams
+    </a>
+  </div>
+</div>

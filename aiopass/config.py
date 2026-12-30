@@ -96,10 +96,10 @@ class Settings:
     trusted_cidrs: tuple[IPNetwork, ...]
     remote_user_headers: tuple[str, ...]
     remote_groups_headers: tuple[str, ...]
+    operator_group: str  # forward-auth group whose members get operator powers
     profile_map: dict[str, str]
     logout_url: str  # optional auth-server logout link shown in the sidebar
     public_url: str  # optional AIOStreams address shown on the landing page
-    audit_file: str  # JSONL audit file; default /data/audit.jsonl, empty = memory-only
     user_rate_limit: int  # approvals per user per minute
     ip_rate_limit: int  # requests per client IP per minute
     upstream_timeout: float
@@ -145,13 +145,9 @@ class Settings:
                 env, "REMOTE_GROUPS_HEADER", "Remote-Groups"
             ),
             profile_map=_profile_map(_get(env, "PROFILE_MAP")),
+            operator_group=_get(env, "OPERATOR_GROUP").strip(),
             logout_url=_get(env, "LOGOUT_URL").strip(),
             public_url=_get(env, "PUBLIC_URL").strip().rstrip("/"),
-            audit_file=(
-                "/data/audit.jsonl"  # unset: default location
-                if "AUDIT_FILE" not in env and "AUDIT_FILE" not in os.environ
-                else _get(env, "AUDIT_FILE").strip()  # empty: memory-only
-            ),
             user_rate_limit=_int_env(env, "RATE_LIMIT_USER_PER_MINUTE", 5),
             ip_rate_limit=_int_env(env, "RATE_LIMIT_IP_PER_MINUTE", 30),
             upstream_timeout=_int_env(env, "UPSTREAM_TIMEOUT_SECONDS", 30),

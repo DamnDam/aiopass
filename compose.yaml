@@ -15,6 +15,7 @@ services:
       AIO_URL: https://aiostreams.example.com
       AIO_CREDENTIAL_FILE: /run/secrets/aio_credential
       ALLOWED_GROUP: <allowed-group>
+      OPERATOR_GROUP: <operator-group>
       # Optional: auth username -> AIOStreams profile name (default: username)
       # PROFILE_MAP: alice=Alice,bob=Samantha
       TRUSTED_PROXY_CIDR: <proxy-network-cidr>
@@ -22,7 +23,7 @@ services:
       # RATE_LIMIT_USER_PER_MINUTE: "5"
       # RATE_LIMIT_IP_PER_MINUTE: "30"
     volumes:
-      - aiopass-data:/data   # audit trail (default AUDIT_FILE=/data/audit.jsonl); remove to keep it in RAM only
+      - aiopass-data:/data   # required: AIOPass refuses to start without it
     secrets:
       - aio_credential
     networks: [proxy]

@@ -5,10 +5,12 @@ from __future__ import annotations
 import base64
 import logging
 
+import pytest
+
 from aiopass.ratelimit import SlidingWindowLimiter
 from aiopass.upstream import OWNER_SENTINEL, Profile, find_profile
 
-from .conftest import BRIDGE_HEADERS, client_for, get_csrf
+from .conftest import BASE_ENV, BRIDGE_HEADERS, NON_OPERATOR_HEADERS, client_for, get_csrf
 
 
 async def test_logout_link_only_when_configured(make_app):
@@ -71,7 +73,7 @@ async def test_audit_user_sees_only_own_events(make_app):
 
 
 async def test_audit_owner_sees_every_user(make_app):
-    app, stub = make_app({"PROFILE_MAP": "alice=@default"})
+    app, stub = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
         token = await get_csrf(client)
         await client.post(
@@ -93,10 +95,9 @@ async def test_audit_owner_sees_every_user(make_app):
 
 
 async def test_audit_unwritable_falls_back_to_memory(make_app, tmp_path):
-    audit_file = tmp_path / "audit.jsonl"
     (tmp_path / "ro").mkdir()
     (tmp_path / "ro").chmod(0o555)
-    app, stub = make_app({"AUDIT_FILE": str(tmp_path / "ro" / "audit.jsonl")})
+    app, stub = make_app(audit_path=str(tmp_path / "ro" / "audit.jsonl"))
     async with client_for(app) as client:
         token = await get_csrf(client)
         response = await client.post(
@@ -105,12 +106,12 @@ async def test_audit_unwritable_falls_back_to_memory(make_app, tmp_path):
         assert response.status_code == 303  # approval unaffected
         dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert "Recent activity" in dashboard.text  # still rendered from memory
-    assert not audit_file.exists()
+    assert not (tmp_path / "ro" / "audit.jsonl").exists()
 
 
 async def test_audit_persists_across_restart(make_app, tmp_path):
     audit_file = str(tmp_path / "audit.jsonl")
-    app, stub = make_app({"AUDIT_FILE": audit_file})
+    app, stub = make_app(audit_path=audit_file)
     async with client_for(app) as client:
         token = await get_csrf(client)
         await client.post(
@@ -119,7 +120,7 @@ async def test_audit_persists_across_restart(make_app, tmp_path):
     assert (tmp_path / "audit.jsonl").exists()
 
     # A fresh process (new audit log seeded from the file) keeps the history.
-    app, stub = make_app({"AUDIT_FILE": audit_file})
+    app, stub = make_app(audit_path=audit_file)
     async with client_for(app) as client:
         dashboard = await client.get("/activity", headers=BRIDGE_HEADERS)
     assert "Living Room TV" in dashboard.text
@@ -226,10 +227,10 @@ async def test_refresh_endpoint_returns_cards_fragment(make_app):
         # An approval first, so the audit card has something to show.
         token = await get_csrf(client)
         await client.post(
-            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+            "/approve", headers=NON_OPERATOR_HEADERS, data={"code": "111111", "csrf": token}
         )
-        devices = await client.get("/partials/devices", headers=BRIDGE_HEADERS)
-        activity = await client.get("/partials/activity", headers=BRIDGE_HEADERS)
+        devices = await client.get("/partials/devices", headers=NON_OPERATOR_HEADERS)
+        activity = await client.get("/partials/activity", headers=NON_OPERATOR_HEADERS)
     assert devices.status_code == 200
     assert "Living Room TV" in devices.text  # alice's device
     assert "Recent activity" not in devices.text  # one card per fragment
@@ -251,7 +252,7 @@ async def test_refresh_endpoint_returns_cards_fragment(make_app):
             follow_redirects=False,
         )
     async with client_for(app) as client2:
-        mine = await client2.get("/partials/activity", headers=BRIDGE_HEADERS)
+        mine = await client2.get("/partials/activity", headers=NON_OPERATOR_HEADERS)
     assert ">bob<" not in mine.text
 
     # Owner sees every user's attempts (bob's attempt in the owner's app).
@@ -318,10 +319,52 @@ async def test_non_owner_cannot_pick_a_target(make_app):
         token = await get_csrf(client)
         response = await client.post(
             "/approve",
-            headers={**BRIDGE_HEADERS, "Remote-User": "bob", "X-Requested-With": "fetch"},
+            # bob is in the allowed group but not the operator group.
+            headers={"Remote-User": "bob", "Remote-Groups": "family", "X-Requested-With": "fetch"},
             data={"code": "111111", "csrf": token, "target": "Alice"},
         )
     assert response.status_code == 422
+
+
+async def test_operator_group_grants_powers_without_default_mapping(make_app):
+    """The operator group, not an @default mapping, confers operator powers."""
+    app, stub = make_app({"PROFILE_MAP": "damien=Damien"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        # damien has his own profile, but the group makes him an operator:
+        # the target dropdown renders and he may approve for any profile.
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "Samantha"},
+        )
+    assert 'name="target"' in landing.text  # target dropdown rendered
+    assert response.status_code == 200
+    assert stub.approve_calls()[-1]["body"] == {"code": "111111", "profile": "sam"}
+
+
+async def test_operator_visits_are_not_audited_as_missing(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
+    async with client_for(app) as client:
+        await client.get("/", headers=BRIDGE_HEADERS)  # no profile for alice
+        fragment = await client.get("/partials/activity", headers=BRIDGE_HEADERS)
+    assert "no-profile" not in fragment.text  # operators aren't audited as missing
+
+
+async def test_default_mapping_alone_grants_no_powers(make_app):
+    """Without the operator group, an @default mapping is just a profile."""
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**NON_OPERATOR_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "Samantha"},
+        )
+        devices = await client.get("/devices", headers=NON_OPERATOR_HEADERS)
+    assert response.status_code == 422  # target rejected
+    assert "iPad" not in devices.text  # and Samantha's devices stay hidden
 
 
 async def test_owner_target_unknown_profile(make_app):
@@ -399,26 +442,33 @@ async def test_operator_page_shows_config_and_version(make_app):
     async with client_for(app) as client:
         response = await client.get("/operator", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Configuration" in response.text
-    assert "Alice" in response.text and "alice" in response.text  # config render (HTML-escaped)
     assert "v2.42.0" in response.text  # from the status endpoint
-    assert "Unmapped profiles" in response.text
     assert "docs.aiostreams.viren070.me" in response.text
     # The configure link is the real signed-in URL: uuid + hashed token.
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure"' in response.text
+
+
+async def test_profiles_page_maps_users(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        response = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    # Owner row: @default resolved to its mapper. Bob (locked) and Samantha
+    # have no mapping — yellow "missing" in the User column.
+    import re
+
+    assert ">Profiles<" in response.text
+    assert re.search(r"<td>\s*@default\s*</td>\s*<td>\s*alice\s*</td>", response.text)
+    assert "Samantha" in response.text and ">missing</span>" in response.text
+    assert "Bob" in response.text
+    # Deep link into the configure app's profiles page, on the signed-in URL.
+    assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=profiles"' in response.text
 
 
 async def test_operator_page_is_owner_only(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
         response = await client.get("/operator", headers={"Remote-User": "ada", "Remote-Groups": "family"})
-    assert response.status_code == 403
-
-
-async def test_clients_page_is_owner_only(make_app):
-    app, _ = make_app()
-    async with client_for(app) as client:
-        response = await client.get("/clients", headers={"Remote-User": "ada", "Remote-Groups": "family"})
     assert response.status_code == 403
 
 
@@ -433,8 +483,8 @@ async def test_healthz(make_app):
 async def test_dashboard_shows_profile_and_sessions(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
-        landing = await client.get("/", headers=BRIDGE_HEADERS)
-        devices = await client.get("/devices", headers=BRIDGE_HEADERS)
+        landing = await client.get("/", headers=NON_OPERATOR_HEADERS)
+        devices = await client.get("/devices", headers=NON_OPERATOR_HEADERS)
     assert landing.status_code == 200 and devices.status_code == 200
     assert client.cookies.get("aiopass.csrf")
     assert 'name="code"' in landing.text
@@ -473,7 +523,7 @@ async def test_sessions_use_minted_api_key_token_once(make_app):
 async def test_no_api_key_shows_helper_message_only(make_app):
     app, stub = make_app(api_keys=[])
     async with client_for(app) as client:
-        response = await client.get("/devices", headers=BRIDGE_HEADERS)
+        response = await client.get("/devices", headers=NON_OPERATOR_HEADERS)
     # A non-owner gets no configuration-wide data without a key.
     assert "Swiftfin/1.0 (Apple TV)" not in response.text
     assert "API key" in response.text  # the helper message
@@ -485,9 +535,9 @@ async def test_owner_without_api_key_sees_client_list(make_app):
     app, stub = make_app({"PROFILE_MAP": "alice=@default"}, api_keys=[])
     async with client_for(app) as client:
         devices = await client.get("/devices", headers=BRIDGE_HEADERS)
-        clients = await client.get("/clients", headers=BRIDGE_HEADERS)
+        operator = await client.get("/operator", headers=BRIDGE_HEADERS)
     assert "API key" in devices.text  # still nudged to create one
-    assert "Swiftfin/1.0 (Apple TV)" in clients.text  # durable client list
+    assert "Swiftfin/1.0 (Apple TV)" in operator.text  # durable client list
     assert stub.calls_to("/jellyfin/Sessions") == []
 
 
@@ -645,22 +695,40 @@ async def test_owner_profile_never_matches(make_app):
     assert "No profile yet" in response.text
 
 
-async def test_owner_mapping_via_sentinel(make_app):
-    app, stub = make_app({"PROFILE_MAP": "alice=@default"})
+async def test_operator_targets_owner_profile(make_app):
+    app, stub = make_app({"PROFILE_MAP": "alice=Alice"})
     async with client_for(app) as client:
-        landing = await client.get("/", headers=BRIDGE_HEADERS)
-        devices = await client.get("/devices", headers=BRIDGE_HEADERS)
-        assert "default" in landing.text  # the badge label
-        # Owner sees the whole config's devices.
-        assert "Living Room TV" in devices.text and "iPad" in devices.text
         token = await get_csrf(client)
         response = await client.post(
-            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "@default"},
         )
-        assert response.status_code == 303
-        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
     # The owner profile omits the field entirely; "" would be rejected upstream.
     assert stub.approve_calls()[-1]["body"] == {"code": "111111"}
+
+
+def test_data_mount_enforced(make_app, monkeypatch):
+    """The audit always persists to /data — refuse to start without a mount."""
+    from aiopass.config import Settings
+    from aiopass.main import create_app
+
+    with pytest.raises(RuntimeError, match="not a mountpoint"):
+        create_app(Settings.from_env(BASE_ENV))  # this host has no /data mount
+    # With a mount present it starts (and builds its own AuditLog).
+    monkeypatch.setattr("aiopass.main.os.path.ismount", lambda p: True)
+    create_app(Settings.from_env(BASE_ENV))
+
+
+async def test_default_mapping_is_dead(make_app):
+    """Mapping to @default no longer grants anything — it resolves to nothing."""
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        response = await client.get("/", headers=NON_OPERATOR_HEADERS)
+    assert response.status_code == 200
+    assert "No profile yet" in response.text  # the mapping resolves to nothing
+    assert "looked for \u201c@default\u201d" in response.text
 
 
 async def test_pin_profile_refused(make_app):
@@ -767,7 +835,7 @@ async def test_logs_never_contain_code_or_credential(make_app, caplog):
 
 def test_find_profile_owner_rules():
     profiles = [Profile(id="", name="", locked=False), Profile(id="sam", name="Sam", locked=False)]
-    assert find_profile(profiles, OWNER_SENTINEL) is not None  # explicit sentinel maps to owner
+    assert find_profile(profiles, OWNER_SENTINEL) is None  # the sentinel is not a mapping
     assert find_profile(profiles, "") is None  # id match still denied
     assert find_profile(profiles, "Owner Config") is None
     assert find_profile(profiles, "default") is None  # near-misses don't match

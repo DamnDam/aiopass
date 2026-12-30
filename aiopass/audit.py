@@ -1,9 +1,9 @@
 """Append-only audit of approval attempts.
 
 The Quick Connect code is never recorded — only the outcome and who/where.
-Events live in memory (bounded ring) and, when AUDIT_FILE is set, are
-persisted as one JSON object per line; the last events are re-read at startup
-so a restart keeps the recent history.
+Events live in memory (bounded ring) and are persisted as one JSON object
+per line at the configured path; the last events are re-read at startup so a
+restart keeps the recent history.
 """
 
 import json
@@ -40,8 +40,7 @@ class AuditLog:
         except OSError as exc:
             logger.warning(
                 "audit file %s is not writable (%s) — events are kept in memory "
-                "and lost on restart; set AUDIT_FILE empty or mount a writable "
-                "volume on %s",
+                "and lost on restart; fix the volume mount on %s",
                 self._path,
                 exc,
                 parent,

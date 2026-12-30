@@ -34,6 +34,7 @@ from .ratelimit import SlidingWindowLimiter
 from .upstream import (
     AIOStreamsClient,
     InvalidCode,
+    OWNER_SENTINEL,
     PinProtected,
     Profile,
     UpstreamError,
@@ -90,7 +91,7 @@ def _flash_context(payload: dict) -> dict:
         }
     if kind == "bad_format":
         return {
-            "severity": "warning",
+            "severity": "danger",
             "text": "Enter the six-digit code exactly as your device shows it.",
         }
     if kind == "profile_missing":
@@ -174,13 +175,28 @@ def _failure_flash(exc: UpstreamError) -> tuple[dict, str]:
     return {"kind": "upstream"}, "upstream-unavailable"
 
 
+AUDIT_PATH = "/data/audit.jsonl"  # forced: the audit always persists to the volume
+
+
+def _require_data_mount() -> None:
+    """Refuse to start unless /data is a mountpoint: the audit always
+    persists there, and without a volume it would silently live in RAM."""
+    if not os.path.ismount("/data"):
+        raise RuntimeError(
+            "/data is not a mountpoint — the audit trail must be persisted. "
+            "Mount a volume there (compose.yaml does) or a tmpfs for RAM-only"
+        )
+
+
 def create_app(
     settings: Settings | None = None,
     upstream: AIOStreamsClient | None = None,
     audit: AuditLog | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
-    audit = audit or AuditLog(settings.audit_file or None)  # empty env = memory-only
+    if audit is None:
+        _require_data_mount()
+        audit = AuditLog(AUDIT_PATH)
     owns_upstream = upstream is None
     upstream = upstream or AIOStreamsClient(
         settings.aio_url, settings.aio_credential, settings.upstream_timeout
@@ -227,9 +243,13 @@ def create_app(
         "home": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
         "devices": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
         "activity": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
-        "clients": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.5c2.8.3 5.5 2.3 5.5 5.5"/></svg>',
         "operator": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5.5v5c0 5.3 3.4 9.4 8 11 4.6-1.6 8-5.7 8-11v-5z"/></svg>',
+        "profiles": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.5c2.8.3 5.5 2.3 5.5 5.5"/></svg>',
     }
+
+    def _is_operator(identity) -> bool:
+        """Operators are named by the forward-auth group, not by profile."""
+        return bool(settings.operator_group) and settings.operator_group in identity.groups
 
     def _nav_items(path: str, is_owner: bool) -> list[dict]:
         items = [
@@ -238,7 +258,7 @@ def create_app(
             ("Activity", "/activity", "activity"),
         ]
         if is_owner:
-            items += [("Clients", "/clients", "clients"), ("Operator", "/operator", "operator")]
+            items += [("Profiles", "/profiles", "profiles"), ("Operator", "/operator", "operator")]
         return [
             {
                 "title": title,
@@ -358,10 +378,12 @@ def create_app(
             async with upstream_gate:
                 snapshot = await upstream.config_snapshot()
             profile = find_profile(snapshot.profiles, wanted)
-            devices_visible = profile is not None
-            is_owner = profile is not None and profile.id == ""
-            # The owner profile may carry the configuration's name; show it.
-            owner_name = profile.name if is_owner else ""
+            is_owner = _is_operator(identity)
+            devices_visible = profile is not None or is_owner
+            # The operator's profile may be anything; the owner profile's
+            # own name (if it has one) is shown in the target dropdowns.
+            owner_profile = next((p for p in snapshot.profiles if not p.id), None)
+            owner_name = owner_profile.name if owner_profile else ""
             profile_names = sorted(
                 {p.name for p in snapshot.profiles if p.id and p.name}
             ) if is_owner else []
@@ -381,14 +403,14 @@ def create_app(
                     ]
                 except UpstreamError:
                     agents = None
-            if profile:
+            if profile or is_owner:
                 if snapshot.api_key_id:
                     try:
                         async with upstream_gate:
                             raw = await upstream.sessions(snapshot.api_key_id)
                         # Only this user's devices; the key sees the whole config.
-                        mine = profile.name.casefold()
-                        keep_all = profile.id == ""
+                        mine = profile.name.casefold() if profile else ""
+                        keep_all = is_owner
                         # Owner sessions: UserId is the hyphenless config UUID, and
                         # their UserName is the config name, which is no profile's
                         # name. Key them to the @default stub for the dropdown.
@@ -477,7 +499,8 @@ def create_app(
     def _landing_response(request: Request, identity, data: dict) -> Response:
         flash_payload = _open_flash(request, settings.csrf_secret)
         flash_ctx = _flash_context(flash_payload) if flash_payload else None
-        if data["profile"] is None and not data["profile_error"]:
+        # Operators know what a missing mapping means; don't audit their visits.
+        if data["profile"] is None and not data["profile_error"] and not data["is_owner"]:
             now = time.time()
             last = _no_profile_seen.get(identity.user, 0.0)
             if now - last > _NO_PROFILE_COOLDOWN:
@@ -532,9 +555,55 @@ def create_app(
     async def activity_page(request: Request) -> Response:
         return await _page(request, "activity.html")
 
-    @app.get("/clients", response_class=HTMLResponse)
-    async def clients_page(request: Request) -> Response:
-        return await _page(request, "clients.html", operator_only=True)
+    def _configure_url(snapshot) -> str:
+        """The signed-in configure URL: uuid + hashed password token (the
+        configure app matches stremio/<uuid>/<token>/configure); falls back
+        to the bare base when the instance doesn't return the token."""
+        base = settings.public_url or snapshot.base_url or settings.aio_url
+        uid = snapshot.uuid or settings.aio_credential.split(":", 1)[0]
+        return (
+            f"{base}/stremio/{uid}/{snapshot.encrypted_password}/configure"
+            if snapshot.encrypted_password
+            else base
+        )
+
+    def _profile_rows(data: dict) -> list[dict]:
+        """One row per profile: which user maps to it, plus a warning when
+        the pairing is one-sided — a profile nobody maps, or a user whose
+        mapping doesn't resolve (visits recorded in the audit)."""
+        snapshot = data["snapshot"]
+        rows: list[dict] = []
+        mapped_lc = {v.casefold(): u for u, v in settings.profile_map.items()}
+        for p in snapshot.profiles:
+            row = {"profile": p.name or "@default", "user": None, "missing": False}
+            key = p.name.casefold() if p.id else "@default"
+            user = mapped_lc.get(key)
+            if user is None:
+                row["missing"] = bool(p.id)  # owner profile is always wanted
+                rows.append(row)
+                continue
+            row["user"] = user
+            rows.append(row)
+        # Users whose mapping doesn't resolve: they opened AIOPass (audit) but
+        # resolve to nothing — include them as their own warning row.
+        for m in data.get("missing_users", []):
+            if next((r for r in rows if r["user"] == m["user"]), None) is None:
+                rows.append({"profile": None, "user": m["user"], "missing": True})
+        return rows
+
+    @app.get("/profiles", response_class=HTMLResponse)
+    async def profiles_page(request: Request) -> Response:
+        identity = require_bridge_access(request, settings)
+        data = await _cards_data(identity)
+        if data["profile_error"]:
+            return render(request, "error.html", title="AIOStreams unreachable",
+                          message="The configuration list couldn't load. Try again in a moment.",
+                          severity="warning", status=503)
+        if not data["is_owner"]:
+            return render(request, "forbidden.html", status=403)
+        data["profile_rows"] = _profile_rows(data)
+        data["configure_url"] = _configure_url(data["snapshot"])
+        return render(request, "profiles.html", user=identity.user, **data)
 
     @app.get("/operator", response_class=HTMLResponse)
     async def operator_page(request: Request) -> Response:
@@ -547,39 +616,13 @@ def create_app(
         if not data["is_owner"]:
             return render(request, "forbidden.html", status=403)
         snapshot = data["snapshot"]
-        data["config_json"] = json.dumps(
-            {
-                "instance": settings.aio_url,
-                "api_key": snapshot.api_key_name,
-                "profiles": [
-                    {"id": p.id, "name": p.name, "pin": bool(p.locked)}
-                    for p in snapshot.profiles
-                ],
-            },
-            indent=2,
-        )
-        mapped = {v.casefold() for v in settings.profile_map.values()}
-        data["unmatched_profiles"] = [
-            p.name for p in snapshot.profiles
-            if p.id and p.name and p.name.casefold() not in mapped
-        ]
         base = settings.public_url or snapshot.base_url or settings.aio_url
-        # The configure app accepts the real signed-in URL: the uuid and the
-        # hashed password token from GET /user (config-auth.tsx matches
-        # stremio/<uuid>/<token>/configure). Falls back to the bare page when
-        # the instance doesn't return the token.
-        uid = snapshot.uuid or settings.aio_credential.split(":", 1)[0]
-        configure_url = (
-            f"{base}/stremio/{uid}/{snapshot.encrypted_password}/configure"
-            if snapshot.encrypted_password
-            else base
-        )
         data["api_info"] = {
             "instance": base,
             "api_key": snapshot.api_key_name,
             "profile_count": len(snapshot.profiles),
             "version": snapshot.version,
-            "configure_url": configure_url,
+            "configure_url": _configure_url(snapshot),
         }
         return render(request, "operator.html", user=identity.user, **data)
 
@@ -663,9 +706,9 @@ def create_app(
                 snapshot = await upstream.config_snapshot()
                 profile = find_profile(snapshot.profiles, wanted)
                 if target_name:
-                    # Only an operator (a user on the default profile) may
+                    # Only an operator (a member of the operator group) may
                     # approve a code for a profile other than their own.
-                    if profile is None or profile.id != "":
+                    if not _is_operator(identity):
                         logger.warning(
                             "user=%s target=%s ip=%s result=target-forbidden",
                             identity.user,
@@ -673,7 +716,13 @@ def create_app(
                             identity.ip,
                         )
                         return finish({"kind": "target_forbidden"})
-                    target = find_profile(snapshot.profiles, target_name)
+                    if target_name == OWNER_SENTINEL:
+                        # The configuration's own profile; not findable by name.
+                        target = next(
+                            (p for p in snapshot.profiles if p.id == ""), None
+                        )
+                    else:
+                        target = find_profile(snapshot.profiles, target_name)
                     if target is None:
                         audit.record(
                             user=identity.user,

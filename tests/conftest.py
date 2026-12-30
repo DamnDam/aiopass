@@ -17,13 +17,13 @@ BASE_ENV = {
     "AIO_URL": "http://upstream.test",
     "AIO_CREDENTIAL": "018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b:master-s3cret",
     "ALLOWED_GROUP": "family",
+    "OPERATOR_GROUP": "admins",
     "TRUSTED_PROXY_CIDR": "127.0.0.1/32,10.0.0.0/8",
     "PROFILE_MAP": "alice=Alice,ada=Samantha",
-    # Memory-only audit: tests must never share the real /data/audit.jsonl.
-    "AUDIT_FILE": "",
 }
 
 BRIDGE_HEADERS = {"Remote-User": "alice", "Remote-Groups": "family admins"}
+NON_OPERATOR_HEADERS = {"Remote-User": "alice", "Remote-Groups": "family"}
 
 APPROVED = (
     200,
@@ -240,9 +240,21 @@ class Peer:
 
 @pytest.fixture
 def make_app():
-    """Build (app, stub) with a mocked upstream and injectable env."""
+    """Build (app, stub) with a mocked upstream and injectable env.
 
-    def _make(env_overrides: dict[str, str] | None = None, **stub_kwargs) -> tuple[Any, UpstreamStub]:
+    audit_path: file for the audit log. Default: memory-only audit, so tests
+    never touch the real /data (create_app only demands the mountpoint when
+    it builds its own AuditLog).
+    """
+
+    def _make(
+        env_overrides: dict[str, str] | None = None,
+        *,
+        audit_path: str | None = None,
+        **stub_kwargs,
+    ) -> tuple[Any, UpstreamStub]:
+        from aiopass.audit import AuditLog
+
         env = {**BASE_ENV, **(env_overrides or {})}
         stub = UpstreamStub(**stub_kwargs)
         settings = Settings.from_env(env)
@@ -253,7 +265,8 @@ def make_app():
             settings.upstream_timeout,
             transport=transport,
         )
-        return create_app(settings, upstream=upstream), stub
+        audit = AuditLog(audit_path) if audit_path else AuditLog(None)
+        return create_app(settings, upstream=upstream, audit=audit), stub
 
     return _make
 
