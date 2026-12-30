@@ -8,11 +8,21 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
 
 **Design:** every user profile is **pre-created once** in the AIOStreams configure page. AIOPass only ever issues two upstream calls — list profiles and approve a code — so it **never writes your configuration**. There is no auto-create; an unmapped user gets a page telling them to ask the operator.
 
-```
-device (TV) ── Quick Connect code ──▶ user's browser
-      ▲                                │ code + CSRF
-      │ polls                          ▼  (forward auth first)
-   /jellyfin ◀── approve as profile ── AIOPass ──▶ AIOStreams /api/v1
+```mermaid
+sequenceDiagram
+    actor U as user
+    participant D as device (TV)
+    participant P as reverse proxy (forward auth)
+    participant A as AIOPass
+    participant S as AIOStreams
+
+    U->>P: open page
+    P->>A: authenticated request + identity headers
+    U->>A: Quick Connect code (from the device)
+    A->>S: GET /api/v1/user (resolve profile)
+    A->>S: POST /jellyfin/quickconnect/approve
+    S-->>D: approved — device signs in as the profile
+    D->>S: polls /jellyfin and picks up the session
 ```
 
 ## How it works
@@ -24,6 +34,11 @@ device (TV) ── Quick Connect code ──▶ user's browser
 3. The user enters the six-digit Quick Connect code from their device.
    AIOPass looks the profile up and asks AIOStreams to approve the code for
    it — the device is signed in with that profile's watch history.
+
+The profile is resolved server-side from `PROFILE_MAP` (or the username if
+unmapped), so a user can never approve a code into someone else's profile;
+the form only carries the code. An expired or unknown code is rejected with
+an error page and no side effects.
 
 A concrete reverse-proxy setup (Traefik + Authelia) lives in
 [`docs/example-traefik-authelia.md`](docs/example-traefik-authelia.md); everything else here is proxy-agnostic.
