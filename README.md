@@ -1,38 +1,92 @@
 # AIOPass
 
-A web page where a family member types the **Quick Connect code** shown on their device (Swiftfin, Findroid, Infuse, Kodi, …), and that device signs in to **their own AIOStreams profile** — without the operator sharing the configuration password or approving codes by hand.
+A small, self-hosted approval bridge for [AIOStreams](https://github.com/Viren070/AIOStreams).
+
+The operator self-hosts AIOStreams and shares profiles with their users — each with its own watch history — but doesn't want to hand out the configuration password, and approving every Quick Connect code by hand doesn't scale. AIOPass is the missing piece: a web page where a user types the **Quick Connect code** shown on their device (Swiftfin, Findroid, Infuse, Kodi, …), and the device signs in to **their own AIOStreams profile**.
 
 Access is gated by **forward auth** on your reverse proxy: AIOPass only serves users whose proxy asserts an identity header and whose groups include the allowed one.
 
-**Design:** every family profile is **pre-created once** in the AIOStreams configure page. AIOPass only ever issues two upstream calls — list profiles and approve a code — so it **never writes your configuration**. There is no auto-create; an unmapped user gets a page telling them to ask the operator.
+**Design:** every user profile is **pre-created once** in the AIOStreams configure page. AIOPass only ever issues two upstream calls — list profiles and approve a code — so it **never writes your configuration**. There is no auto-create; an unmapped user gets a page telling them to ask the operator.
 
 ```
-device (TV) ── Quick Connect code ──▶ person's browser
+device (TV) ── Quick Connect code ──▶ user's browser
       ▲                                │ code + CSRF
       │ polls                          ▼  (forward auth first)
    /jellyfin ◀── approve as profile ── AIOPass ──▶ AIOStreams /api/v1
 ```
 
+## How it works
+
+1. The user opens AIOPass through your reverse proxy. The proxy's forward auth
+   authenticates them; AIOPass reads the identity headers the proxy injects.
+2. The dashboard shows which AIOStreams profile their devices will use
+   (resolved from `PROFILE_MAP` or their username) and their device list.
+3. The user enters the six-digit Quick Connect code from their device.
+   AIOPass looks the profile up and asks AIOStreams to approve the code for
+   it — the device is signed in with that profile's watch history.
+
 A concrete reverse-proxy setup (Traefik + Authelia) lives in
 [`docs/example-traefik-authelia.md`](docs/example-traefik-authelia.md); everything else here is proxy-agnostic.
 
-Prebuilt images are published to `ghcr.io/damndam/aiopass` on every push to
-`master` (`:master`, `:sha-<short>`) and on releases (`:1.0.0`, `:latest`);
-pull one instead of building if you prefer. The current release is **1.0.0**:
+## Installation
 
-```yaml
-    image: ghcr.io/damndam/aiopass:master   # replaces the build: section
+### 1. Prepare the AIOStreams side
+
+- **Create one profile per user** (AIOStreams app → **Profiles**), each with
+  its own history (`own`) and **no PIN** — forward auth is the gate, and
+  AIOPass refuses PIN-protected profiles. Note each profile's **name**; it
+  must match the mapping below. The configuration's own profile is reachable
+  only via an explicit `@default` mapping; think twice, it sees everything.
+- **Create an API key** (Connect → **API keys**) named exactly `aiopass`.
+  Without it the dashboard can't list devices; it's optional otherwise.
+- **Copy the configuration UUID** (configure page → Configuration) and note
+  the configuration password.
+
+### 2. Store the credential
+
+Create the secret file next to your compose file:
+
+```sh
+mkdir -p secrets
+echo -n '<uuid>:<password>' > secrets/aio_credential   # one line, no trailing newline
+chmod 600 secrets/aio_credential
 ```
 
-## Setup
+Everything the AIOStreams configure page can do, this credential can do —
+treat it accordingly. Rotating the AIOStreams password means rotating this
+file too (and restarting the container).
 
-1. **Create the profiles.** AIOStreams app → **Profiles**: one per family member, each with its own history (`own`) and **no PIN** (forward auth is the gate; AIOPass refuses PIN-protected profiles). Note each profile's **name** — it must match the mapping below. The configuration's own profile is reachable only by an explicit `@default` mapping; think twice, that profile sees everything.
-2. **Credential.** `AIO_CREDENTIAL` is the configuration's `uuid:password` (Basic auth; an alias is accepted in place of the uuid). Copy the UUID from the configure page's Configuration section. Everything the configure page can do, this credential can do — keep it in a Docker secret (`AIO_CREDENTIAL_FILE`, one line `uuid:password`, chmod 600), never in compose plaintext. Rotating the AIOStreams password means rotating this secret too.
-3. **Deploy.** Merge `compose.yaml` into the stack that runs your reverse proxy (or run it standalone, as long as the proxy reaches it), fill in the `<placeholders>`, then `docker compose up -d --build aiopass`.
-4. **Wire the proxy.** Whatever terminates TLS must:
-   - run forward auth in front of AIOPass and **forward the two identity headers** AIOPass reads (configurable, see table) — names depend on your auth server;
-   - place AIOPass on a network whose addresses you put in `TRUSTED_PROXY_CIDR` (that is what makes the identity headers trustworthy);
-   - optionally route `/healthz` without forward auth for uptime checks.
+### 3. Deploy
+
+```sh
+docker compose up -d
+```
+
+The default [`compose.yaml`](compose.yaml) **pulls the published image**
+(`ghcr.io/damndam/aiopass:1` — follows releases; `:1.0` pins the minor,
+`:1.0.0` pins exactly). For building from source instead, use
+[`compose.dev.yaml`](compose.dev.yaml). Fill in the placeholders:
+
+- `AIO_URL` — your AIOStreams base URL (public or internal)
+- `ALLOWED_GROUP` — the group a user must have
+- `TRUSTED_PROXY_CIDR` — the subnet of the reverse-proxy network
+
+To receive a new version later: `docker compose pull aiopass && docker
+compose up -d aiopass`.
+
+### 4. Wire the proxy
+
+Whatever terminates TLS must:
+
+- run forward auth in front of AIOPass and **forward the two identity
+  headers** AIOPass reads (configurable — `REMOTE_USER_HEADER`,
+  `REMOTE_GROUPS_HEADER`; names depend on your auth server);
+- place AIOPass on a network whose addresses you put in
+  `TRUSTED_PROXY_CIDR` — that is what makes the identity headers trustworthy;
+- optionally route `/healthz` without forward auth for uptime checks.
+
+Verify: open the page while logged in to your auth server → you should see
+the dashboard; log out (or use a group-less user) → 403.
 
 ## Configuration
 
@@ -57,7 +111,7 @@ pull one instead of building if you prefer. The current release is **1.0.0**:
 
 - **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
 - **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; AIOPass mints its token itself (cached in memory, re-minted if rotated). Without a key the card shows only a helper message saying to create one — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by; the configuration's own devices are labelled `default` (their session name is the config name, which AIOPass hides).
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
 
 There is deliberately **no "sign out all devices" button**: device tokens are stateless, and the only per-profile revocation lever is a lasting PIN change, which would break PIN-less profiles. Signing devices out means changing the configuration password (signs out everything, AIOPass included).
 
@@ -84,6 +138,8 @@ ALLOWED_GROUP=family TRUSTED_PROXY_CIDR=127.0.0.0/8 \
 uv run uvicorn aiopass.app:app --port 8080
 ```
 
+`compose.dev.yaml` builds the image from source for container-level testing.
+
 ## Operator acceptance checklist
 
 1. Allowed user + valid code → device signed in as their profile, own history. *(live)*
@@ -91,6 +147,6 @@ uv run uvicorn aiopass.app:app --port 8080
 3. Invalid/expired code → clear error page, no side effects. *(covered by tests)*
 4. Six attempts in a minute → 429. *(covered by tests)*
 5. Saving your AIOStreams configuration keeps existing devices signed in (AIOStreams doesn't invalidate device tokens on save — verify once live).
-6. First-time user without a profile → error page naming the existing profiles; create their profile in AIOStreams, they retry.
+6. First-time user without a profile → error page; create their profile in AIOStreams, they retry.
 
 *(live)* items need your instance; the rest are verified by the test suite.
