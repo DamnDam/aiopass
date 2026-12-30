@@ -1,6 +1,6 @@
 [project]
 name = "aiopass"
-version = "0.3.1"
+version = "0.3.2"
 description = "A forward-auth-gated Quick Connect approval bridge for AIOStreams"
 requires-python = ">=3.12"
 dependencies = [
