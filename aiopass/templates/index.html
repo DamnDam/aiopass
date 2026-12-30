@@ -61,6 +61,7 @@
     event.preventDefault();
     const button = approveForm.querySelector("button");
     button.disabled = true;
+    approveForm.querySelector("input[name=code]").value = "";
     try {
       const response = await fetch(approveForm.action, {
         method: "POST",
@@ -81,6 +82,7 @@
       refreshCards();
     } finally {
       button.disabled = false;
+      approveForm.querySelector("input[name=code]").focus();
     }
   });
 
