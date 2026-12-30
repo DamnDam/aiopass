@@ -136,8 +136,14 @@
     try {
       const response = await fetch("/refresh", { headers: { Accept: "text/html" } });
       if (!response.ok) return;  // upstream hiccup: keep the current cards
+      // Keep the user's filter choice across the swap.
+      const previous = document.getElementById("profile-filter")?.value ?? "";
       document.getElementById("live-cards").innerHTML = await response.text();
-      document.getElementById("profile-filter")?.dispatchEvent(new Event("change"));
+      const filter = document.getElementById("profile-filter");
+      if (filter && [...filter.options].some((o) => o.value === previous)) {
+        filter.value = previous;
+      }
+      filter?.dispatchEvent(new Event("change"));
     } catch {}
   }
   setInterval(refreshCards, 30000);
