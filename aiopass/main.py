@@ -104,6 +104,11 @@ def _flash_context(payload: dict) -> dict:
             "text": "This profile has a PIN, which AIOPass doesn't hold. "
             "Ask the operator to remove it.",
         }
+    if kind == "target_forbidden":
+        return {
+            "severity": "warning",
+            "text": "Only the operator can approve a code for another profile.",
+        }
     if kind == "rate_limited":
         return {
             "severity": "warning",
@@ -237,6 +242,9 @@ def create_app(
     _KIND_STATUS = {
         "bad_format": 400,
         "invalid_code": 409,  # unknown, expired or already approved
+        "target_forbidden": 422,
+        "profile_missing": 404,
+        "pin_protected": 428,
         "rate_limited": 429,
         "credential": 502,
         "upstream_rate_limited": 429,
@@ -493,6 +501,7 @@ def create_app(
             )
 
         code = str(form.get("code") or "").strip()
+        target_name = str(form.get("target") or "").strip()
         if not CODE_PATTERN.fullmatch(code):
             logger.info(
                 "user=%s ip=%s result=bad-format", identity.user, identity.ip
@@ -506,6 +515,27 @@ def create_app(
             try:
                 snapshot = await upstream.config_snapshot()
                 profile = find_profile(snapshot.profiles, wanted)
+                if target_name:
+                    # Only an operator (a user on the default profile) may
+                    # approve a code for a profile other than their own.
+                    if profile is None or profile.id != "":
+                        logger.warning(
+                            "user=%s target=%s ip=%s result=target-forbidden",
+                            identity.user,
+                            target_name,
+                            identity.ip,
+                        )
+                        return finish({"kind": "target_forbidden"})
+                    target = find_profile(snapshot.profiles, target_name)
+                    if target is None:
+                        audit.record(
+                            user=identity.user,
+                            ip=identity.ip,
+                            result="no-profile",
+                            profile=target_name,
+                        )
+                        return finish({"kind": "profile_missing", "profile": target_name})
+                    profile = target
                 if profile is None:
                     logger.info(
                         "user=%s wanted=%s ip=%s result=profile-missing",
@@ -551,11 +581,12 @@ def create_app(
             device=device_label,
         )
         logger.info(
-            "user=%s profile=%s device=%s ip=%s result=approved",
+            "user=%s profile=%s device=%s ip=%s result=approved%s",
             identity.user,
             profile.name,
             f"{device.app} on {device.name}",
             identity.ip,
+            f" for={target_name}" if target_name else "",
         )
         return finish(
             {

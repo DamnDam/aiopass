@@ -33,6 +33,16 @@
                name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
                autocomplete="off" required placeholder="123456" aria-label="Quick Connect code">
       </div>
+      {% if is_owner %}
+      <div class="col-12">
+        <select name="target" class="form-select form-select-sm w-auto" aria-label="Profile to approve for">
+          <option value="">For: my default profile</option>
+          {% for name in profile_names %}
+          <option value="{{ name }}">For: {{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
       <div class="col-auto">
         <button class="btn btn-primary btn-lg" type="submit">Approve</button>
       </div>
@@ -50,6 +60,11 @@
     403: ["warning", "Session expired. Reload the page and try again."],
     409: ["warning", "That code is unknown, expired or already approved. "
          + "Generate a new one on the device and try again."],
+    404: ["warning", "Your profile isn't set up yet. "
+         + "Ask the operator to map your account."],
+    422: ["warning", "Only the operator can approve a code for another profile."],
+    428: ["warning", "This profile has a PIN, which AIOPass doesn't hold. "
+         + "Ask the operator to remove it."],
     429: ["warning", "Too many attempts. Wait a minute before trying again."],
     502: ["danger", "AIOStreams rejected the bridge's credential. "
          + "The operator needs to update it."],

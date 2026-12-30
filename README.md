@@ -24,7 +24,9 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
    it — the device is signed in with that profile's watch history.
 
 The profile is resolved server-side from `PROFILE_MAP` or the username if
-unmapped, so a user can only approve a code on their own profile.
+unmapped, so a user can only approve a code on their own profile. The one
+exception is the operator (a user on `@default`), who can pick any profile
+from a dropdown in the form to approve someone else's device.
 
 ```mermaid
 sequenceDiagram

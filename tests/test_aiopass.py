@@ -293,6 +293,61 @@ async def test_dashboard_wires_periodic_and_click_refresh(make_app):
     assert 'id="live-cards"' in response.text
 
 
+async def test_owner_can_approve_for_another_profile(make_app):
+    app, stub = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "Samantha"},
+        )
+    assert response.status_code == 200
+    # The approval call targeted Samantha's profile, not the owner's.
+    assert stub.approve_calls()[-1]["body"]["profile"] == "sam"
+    # The audit shows who approved and for which profile.
+    async with client_for(app) as owner:
+        oview = await owner.get("/refresh", headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"})
+    assert ">alice<" in oview.text and ">Samantha<" in oview.text
+
+
+async def test_non_owner_cannot_pick_a_target(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "Remote-User": "bob", "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "Alice"},
+        )
+    assert response.status_code == 422
+
+
+async def test_owner_target_unknown_profile(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=@default"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "Ghost"},
+        )
+    assert response.status_code == 404
+    assert response.text == ""
+
+
+async def test_xhr_no_profile_is_404_not_200(make_app):
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "Remote-User": "carl", "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token},
+        )
+    assert response.status_code == 404
+
+
 async def test_healthz(make_app):
     app, _ = make_app()
     async with client_for(app) as client:
@@ -313,7 +368,7 @@ async def test_dashboard_shows_profile_and_sessions(make_app):
     assert "Some Movie" in response.text  # now playing
     assert "iPad" not in response.text  # Samantha's device stays hidden
     assert "Damien's Config" not in response.text  # config name never shown
-    assert "AIOPass 1.1.0 · build dev" in response.text  # package version in the footer
+    assert "AIOPass 1.1.1 · build dev" in response.text  # package version in the footer
     assert "Apple TV" not in response.text  # the clients card is owner-only
 
 
