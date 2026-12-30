@@ -107,17 +107,9 @@ the dashboard; log out (or use a group-less user) → 403.
 
 ## The page
 
-`GET /` renders a dashboard (Jinja2 templates + Bootstrap from the jsDelivr CDN — the visitor's browser needs internet access; self-host the stylesheet and edit `aiopass/templates/base.html` if yours shouldn't):
-
 - **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
 - **Add a device** — the Quick Connect form.
 - **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
-
-There is deliberately **no "sign out all devices" button**: device tokens are stateless, and the only per-profile revocation lever is a lasting PIN change, which would break PIN-less profiles. Signing devices out means changing the configuration password (signs out everything, AIOPass included).
-
-## How approval works
-
-`POST /approve` → code validated as six digits → profile resolved from `PROFILE_MAP`/the identity header **by name or id, never from the form** → `GET /api/v1/user` matches the profile → `POST /api/v1/jellyfin/quickconnect/approve` binds the code to that profile's id. A 404 from AIOStreams ("Unknown, expired or already approved code") renders as a clear error page; nothing is created, and the code is never echoed or logged.
 
 ## Security posture
 
@@ -139,14 +131,3 @@ uv run uvicorn aiopass.app:app --port 8080
 ```
 
 `compose.dev.yaml` builds the image from source for container-level testing.
-
-## Operator acceptance checklist
-
-1. Allowed user + valid code → device signed in as their profile, own history. *(live)*
-2. User outside `ALLOWED_GROUP` → 403; request without identity headers → 403. *(covered by tests)*
-3. Invalid/expired code → clear error page, no side effects. *(covered by tests)*
-4. Six attempts in a minute → 429. *(covered by tests)*
-5. Saving your AIOStreams configuration keeps existing devices signed in (AIOStreams doesn't invalidate device tokens on save — verify once live).
-6. First-time user without a profile → error page; create their profile in AIOStreams, they retry.
-
-*(live)* items need your instance; the rest are verified by the test suite.
