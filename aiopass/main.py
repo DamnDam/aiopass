@@ -265,6 +265,7 @@ def create_app(
         sessions_error = False
         devices_visible = False
         is_owner = False
+        owner_name = ""
         profile_names: list[str] = []
         wanted = settings.profile_map.get(identity.user, identity.user)
         try:

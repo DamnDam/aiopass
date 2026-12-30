@@ -236,13 +236,13 @@ class AIOStreamsClient:
                 raise UpstreamUnavailable(
                     f"sessions -> HTTP {streamed.status_code}/{registered.status_code}"
                 )
-            merged = self._merge_sessions(
-                self._parse_sessions(streamed), self._parse_sessions(registered)
-            )
+            streamed_rows = self._parse_sessions(streamed)
+            registered_rows = self._parse_sessions(registered)
+            merged = self._merge_sessions(streamed_rows, registered_rows)
             logger.info(
                 "sessions merged: streamed=%d registered=%d total=%d",
-                len(streamed),
-                len(registered),
+                len(streamed_rows),
+                len(registered_rows),
                 len(merged),
             )
             return merged
