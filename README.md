@@ -56,7 +56,7 @@ instead of building if you prefer:
 
 - **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning with the existing profile names.
 - **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; aiopass mints its token itself (cached in memory, re-minted if rotated). Without a key the card falls back to the coarser *recent clients* list (user agents seen on stream/catalog requests, which cannot be filtered per profile) and says so. A visitor without a mapped profile sees no Devices card at all.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. This needs an AIOStreams **API key saved in your configuration** — create one named `aiopass` under Connect → API keys; aiopass mints its token itself (cached in memory, re-minted if rotated). Without a key the card shows only a helper message saying to create one — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all.
 
 There is deliberately **no "sign out all devices" button**: device tokens are stateless, and the only per-profile revocation lever is a lasting PIN change, which would break PIN-less profiles. Signing devices out means changing the configuration password (signs out everything, aiopass included).
 

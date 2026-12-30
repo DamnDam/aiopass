@@ -54,13 +54,15 @@ async def test_sessions_use_minted_api_key_token_once(make_app):
     assert sessions_calls[0]["token"] == "key-token-1"
 
 
-async def test_no_api_key_falls_back_to_client_agents(make_app):
+async def test_no_api_key_shows_helper_message_only(make_app):
     app, stub = make_app(api_keys=[])
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
-    assert "Swiftfin/1.0 (Apple TV)" in response.text
-    assert "API key" in response.text  # the hint
+    # No configuration-wide data leaks when no key exists.
+    assert "Swiftfin/1.0 (Apple TV)" not in response.text
+    assert "API key" in response.text  # the helper message
     assert stub.calls_to("/jellyfin/Sessions") == []
+    assert stub.calls_to("/api/v1/user/client-agents") == []
 
 
 async def test_missing_identity_headers_403(make_app):

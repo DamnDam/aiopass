@@ -14,7 +14,6 @@ import httpx
 
 OWNER_ID = ""
 USER_PATH = "/api/v1/user"
-CLIENT_AGENTS_PATH = "/api/v1/user/client-agents"
 API_KEY_TOKEN_PATH = "/api/v1/jellyfin/api-keys/token"
 SESSIONS_PATH = "/jellyfin/Sessions"
 PREFERRED_KEY_NAME = "aiopass"
@@ -75,14 +74,6 @@ class SessionEntry:
     profile: str
     last_active: str  # ISO timestamp, as reported
     playing: str  # now-playing title, empty when idle
-
-
-@dataclass(frozen=True)
-class ClientAgent:
-    user_agent: str
-    first_seen: int  # epoch ms, as reported
-    last_seen: int
-    requests: int
 
 
 def find_profile(profiles: list[Profile], wanted: str) -> Profile | None:
@@ -246,41 +237,6 @@ class AIOStreamsClient:
                 )
             )
         return entries
-
-    async def client_agents(self) -> list[ClientAgent]:
-        """User agents seen on this configuration's stream/catalog requests."""
-        try:
-            response = await self._client.get(
-                CLIENT_AGENTS_PATH, headers={"Authorization": self._auth}
-            )
-        except httpx.HTTPError as exc:
-            raise UpstreamUnavailable(f"client-agents call failed: {exc}") from exc
-        if response.status_code == 401:
-            raise UpstreamRejectedCredential("AIOStreams rejected the owner credential")
-        if response.status_code != 200:
-            raise UpstreamUnavailable(
-                f"client-agents -> HTTP {response.status_code}"
-            )
-        try:
-            body = response.json()
-            raw = body["data"]
-            if not isinstance(raw, list):
-                raise TypeError("client agents is not a list")
-        except (KeyError, TypeError, ValueError) as exc:
-            raise UpstreamUnavailable(f"unexpected client-agents body: {exc!r}") from exc
-        agents: list[ClientAgent] = []
-        for agent in raw:
-            if not isinstance(agent, dict):
-                continue
-            agents.append(
-                ClientAgent(
-                    user_agent=str(agent.get("userAgent") or "?"),
-                    first_seen=int(agent.get("firstSeen") or 0),
-                    last_seen=int(agent.get("lastSeen") or 0),
-                    requests=int(agent.get("requests") or 0),
-                )
-            )
-        return agents
 
     async def approve(self, code: str, profile_id: str) -> Device:
         """Bind a waiting Quick Connect code to a profile."""

@@ -277,20 +277,7 @@ def create_app(
                     except UpstreamError:
                         sessions_error = True
                 else:
-                    try:
-                        async with upstream_gate:
-                            raw_agents = await upstream.client_agents()
-                        agents = [
-                            {
-                                "user_agent": a.user_agent,
-                                "requests": a.requests,
-                                "first_seen_rel": _rel_ms(a.first_seen),
-                                "last_seen_rel": _rel_ms(a.last_seen),
-                            }
-                            for a in raw_agents
-                        ]
-                    except UpstreamError:
-                        sessions_error = True
+                    agents = []  # no key: the helper message says what to do
         except UpstreamError as exc:
             logger.info(
                 "user=%s ip=%s result=dashboard-upstream-failure detail=%s",
