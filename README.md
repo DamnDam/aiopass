@@ -25,6 +25,14 @@ sequenceDiagram
     D->>S: polls /jellyfin and picks up the session
 ```
 
+## The page
+
+![AIOPass dashboard](docs/screenshot.png)
+
+- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
+- **Add a device** — the Quick Connect form.
+- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
+
 ## How it works
 
 1. The user opens AIOPass through your reverse proxy. The proxy's forward auth
@@ -119,12 +127,6 @@ the dashboard; log out (or use a group-less user) → 403.
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |
 | `UPSTREAM_TIMEOUT_SECONDS` | no | Default 30 |
 | `SECRET_KEY` | no | Stabilises CSRF tokens across restarts; random per boot otherwise |
-
-## The page
-
-- **Your profile** — checks the visitor's identity against `PROFILE_MAP`/their username on every load. Mapped: shows the profile a new device will get. Unmapped: a warning naming the account to map — other profiles' names are never shown.
-- **Add a device** — the Quick Connect form.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile. Requires the `aiopass` API key from installation step 1; without it the card shows a helper message only — no configuration-wide data is shown. A visitor without a mapped profile sees no Devices card at all. A user mapped to `@default` sees every device plus a profile dropdown to filter by, plus the durable recent-clients list (AIOStreams keeps device sessions only while they're recent).
 
 ## Security posture
 
