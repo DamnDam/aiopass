@@ -15,6 +15,8 @@ services:
       # Optional: auth username -> AIOStreams profile name (default: username)
       # PROFILE_MAP: alice=Alice,bob=Samantha
       TRUSTED_PROXY_CIDR: 172.20.0.0/16
+      # Empty: memory-only audit; nothing touches the container filesystem
+      AUDIT_FILE: ""
     secrets:
       - aio_credential
     networks: [proxy]
@@ -23,12 +25,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges: true]
-    healthcheck:
-      test: ["CMD", "/app/.venv/bin/python", "-c",
-             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    # Healthcheck is inherited from the image's HEALTHCHECK (with start-period).
 
 secrets:
   aio_credential:

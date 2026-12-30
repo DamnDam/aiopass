@@ -22,7 +22,31 @@ class AuditLog:
     def __init__(self, path: str | None = None) -> None:
         self._path = path
         self._events: deque[dict] = deque(maxlen=_MEMORY_LIMIT)
+        self._writable = self._probe()
         self._load()
+
+    def _probe(self) -> bool:
+        """Check the audit file is writable now, so a broken setup is visible
+        in the startup logs instead of a warning on every event."""
+        if not self._path:
+            return False
+        parent = Path(self._path).parent
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+            with open(self._path, "a", encoding="utf-8"):
+                pass
+            logger.info("audit file %s: writable", self._path)
+            return True
+        except OSError as exc:
+            logger.warning(
+                "audit file %s is not writable (%s) — events are kept in memory "
+                "and lost on restart; set AUDIT_FILE empty or mount a writable "
+                "volume on %s",
+                self._path,
+                exc,
+                parent,
+            )
+            return False
 
     def record(
         self,
@@ -42,13 +66,14 @@ class AuditLog:
             "device": device,
         }
         self._events.append(event)
-        if not self._path:
+        if not self._path or not self._writable:
             return
         try:
             with open(self._path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(event, separators=(",", ":")) + "\n")
-        except OSError as exc:  # read-only fs without a volume, disk full, …
+        except OSError as exc:  # became unwritable mid-run: disk full, volume gone
             logger.warning("audit write failed: %s", exc)
+            self._writable = False  # don't warn on every event
 
     def recent(self, *, user: str | None = None, limit: int = _RENDER_LIMIT) -> list[dict]:
         """Most recent events first, optionally only one user's."""

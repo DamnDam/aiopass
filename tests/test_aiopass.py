@@ -92,6 +92,22 @@ async def test_audit_owner_sees_every_user(make_app):
     assert "<th>IP</th>" in dashboard.text  # operator column
 
 
+async def test_audit_unwritable_falls_back_to_memory(make_app, tmp_path):
+    audit_file = tmp_path / "audit.jsonl"
+    (tmp_path / "ro").mkdir()
+    (tmp_path / "ro").chmod(0o555)
+    app, stub = make_app({"AUDIT_FILE": str(tmp_path / "ro" / "audit.jsonl")})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        assert response.status_code == 303  # approval unaffected
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "Recent activity" in dashboard.text  # still rendered from memory
+    assert not audit_file.exists()
+
+
 async def test_audit_persists_across_restart(make_app, tmp_path):
     audit_file = str(tmp_path / "audit.jsonl")
     app, stub = make_app({"AUDIT_FILE": audit_file})
@@ -320,7 +336,8 @@ async def test_owner_gets_profile_dropdown(make_app):
     assert 'data-profile="@default"' in response.text
     assert "Office PC" in response.text
     assert "applyFilter();" in response.text
-    assert "<th>Profile</th>" not in response.text
+    # The devices table has no Profile column (the audit table may).
+    assert '<tr><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr>' in response.text
     assert ">All profiles</option>" in response.text
     # Non-owner users get no dropdown.
     async with client_for(app) as client:

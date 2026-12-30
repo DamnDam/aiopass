@@ -22,6 +22,9 @@ ENV AIOPASS_BUILD_SHA=${GIT_SHA} \
 
 COPY aiopass/ ./aiopass/
 
+# /data holds the audit trail when a volume or tmpfs is mounted on it.
+RUN mkdir /data && chown 65532:65532 /data
+
 # Numeric user: no passwd entry needed to run.
 USER 65532:65532
 

@@ -98,7 +98,7 @@ class Settings:
     remote_groups_headers: tuple[str, ...]
     profile_map: dict[str, str]
     logout_url: str  # optional auth-server logout link shown in the navbar
-    audit_file: str  # optional JSONL audit file; empty = in-memory only
+    audit_file: str  # JSONL audit file; default /data/audit.jsonl, empty = memory-only
     user_rate_limit: int  # approvals per user per minute
     ip_rate_limit: int  # requests per client IP per minute
     upstream_timeout: float
@@ -145,7 +145,11 @@ class Settings:
             ),
             profile_map=_profile_map(_get(env, "PROFILE_MAP")),
             logout_url=_get(env, "LOGOUT_URL").strip(),
-            audit_file=_get(env, "AUDIT_FILE").strip(),
+            audit_file=(
+                "/data/audit.jsonl"  # unset: default location
+                if "AUDIT_FILE" not in env and "AUDIT_FILE" not in os.environ
+                else _get(env, "AUDIT_FILE").strip()  # empty: memory-only
+            ),
             user_rate_limit=_int_env(env, "RATE_LIMIT_USER_PER_MINUTE", 5),
             ip_rate_limit=_int_env(env, "RATE_LIMIT_IP_PER_MINUTE", 30),
             upstream_timeout=_int_env(env, "UPSTREAM_TIMEOUT_SECONDS", 30),

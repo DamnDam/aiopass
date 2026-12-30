@@ -169,7 +169,7 @@ def create_app(
     audit: AuditLog | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
-    audit = audit or AuditLog(settings.audit_file or None)
+    audit = audit or AuditLog(settings.audit_file or None)  # empty env = memory-only
     owns_upstream = upstream is None
     upstream = upstream or AIOStreamsClient(
         settings.aio_url, settings.aio_credential, settings.upstream_timeout

@@ -19,6 +19,8 @@ BASE_ENV = {
     "ALLOWED_GROUP": "family",
     "TRUSTED_PROXY_CIDR": "127.0.0.1/32,10.0.0.0/8",
     "PROFILE_MAP": "alice=Alice,ada=Samantha",
+    # Memory-only audit: tests must never share the real /data/audit.jsonl.
+    "AUDIT_FILE": "",
 }
 
 BRIDGE_HEADERS = {"Remote-User": "alice", "Remote-Groups": "family admins"}

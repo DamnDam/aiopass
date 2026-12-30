@@ -21,10 +21,8 @@ services:
       # Optional overrides (defaults: 5 user/min, 30 IP/min)
       # RATE_LIMIT_USER_PER_MINUTE: "5"
       # RATE_LIMIT_IP_PER_MINUTE: "30"
-      # Audit trail persisted across restarts (needs the aiopass-data volume)
-      # AUDIT_FILE: /data/audit.jsonl
     volumes:
-      - aiopass-data:/data   # audit trail; mount only if AUDIT_FILE is set
+      - aiopass-data:/data   # audit trail (default AUDIT_FILE=/data/audit.jsonl); remove to keep it in RAM only
     secrets:
       - aio_credential
     networks: [proxy]
@@ -33,12 +31,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges: true]
-    healthcheck:
-      test: ["CMD", "/app/.venv/bin/python", "-c",
-             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    # Healthcheck is inherited from the image's HEALTHCHECK (with start-period).
 
 secrets:
   aio_credential:
