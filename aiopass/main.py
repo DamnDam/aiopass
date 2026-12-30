@@ -1,0 +1,417 @@
+"""FastAPI routes: the dashboard, the approval, and the health probe."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import re
+import secrets
+import time
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from . import __version__
+from .authz import Forbidden, require_bridge_access
+from .config import Settings
+from .ratelimit import SlidingWindowLimiter
+from .upstream import (
+    AIOStreamsClient,
+    InvalidCode,
+    PinProtected,
+    Profile,
+    UpstreamError,
+    UpstreamRateLimited,
+    UpstreamRejectedCredential,
+    find_profile,
+)
+
+logger = logging.getLogger("aiopass")
+
+CODE_PATTERN = re.compile(r"\d{6}")
+CSRF_COOKIE = "aiopass.csrf"
+FLASH_COOKIE = "aiopass.flash"
+
+
+def _seal_flash(payload: dict, secret: bytes) -> str:
+    blob = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    tag = hmac.new(secret, blob.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{blob}.{tag}"
+
+
+def _open_flash(request: Request, secret: bytes) -> dict | None:
+    raw = request.cookies.get(FLASH_COOKIE, "")
+    blob, sep, tag = raw.rpartition(".")
+    if not sep or not blob:
+        return None
+    expected = hmac.new(secret, blob.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(tag, expected):
+        return None
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4)))
+    except (ValueError, TypeError):
+        return None
+    return payload if isinstance(payload, dict) and "kind" in payload else None
+
+
+def _flash_context(payload: dict) -> dict:
+    """Turn a signed flash payload into banner text (template escapes the values)."""
+    kind = str(payload.get("kind", ""))
+    profile = str(payload.get("profile") or "")
+    device = str(payload.get("device") or "")
+    known = str(payload.get("known") or "")
+    if kind == "approved":
+        return {
+            "severity": "success",
+            "text": f"{device or 'The device'} is signed in as {profile}.",
+        }
+    if kind == "invalid_code":
+        return {
+            "severity": "warning",
+            "text": "That code is unknown, expired or already approved. "
+            "Generate a new one on the device and try again.",
+        }
+    if kind == "bad_format":
+        return {
+            "severity": "warning",
+            "text": "Enter the six-digit code exactly as your device shows it.",
+        }
+    if kind == "profile_missing":
+        text = f'Your profile isn\'t created yet. Ask the operator to add a profile named "{profile}".'
+        if known:
+            text += f" Existing profiles: {known}."
+        return {"severity": "warning", "text": text}
+    if kind == "pin_protected":
+        return {
+            "severity": "warning",
+            "text": "This profile has a PIN, which aiopass doesn't hold. "
+            "Ask the operator to remove it.",
+        }
+    if kind == "credential":
+        return {
+            "severity": "danger",
+            "text": "AIOStreams rejected the bridge's credential. "
+            "The operator needs to update AIO_CREDENTIAL.",
+        }
+    if kind == "upstream_rate_limited":
+        return {
+            "severity": "warning",
+            "text": "AIOStreams asked the bridge to slow down. "
+            "Wait a few seconds and try again.",
+        }
+    return {
+        "severity": "danger",
+        "text": "The bridge couldn't complete the request. Try again in a moment; "
+        "if it keeps failing, tell the operator.",
+    }
+
+
+def _human(delta_ms: int) -> str:
+    seconds = max(0, delta_ms // 1000)
+    if seconds < 5:
+        return "just now"
+    if seconds < 120:
+        return f"{seconds}s ago"
+    if seconds < 7200:
+        return f"{seconds // 60}m ago"
+    if seconds < 172800:
+        return f"{seconds // 3600}h ago"
+    return f"{seconds // 86400}d ago"
+
+
+def _rel_ms(epoch_ms: int) -> str:
+    if epoch_ms <= 0:
+        return "?"
+    return _human(int(time.time() * 1000) - epoch_ms)
+
+
+def _rel_iso(iso: str) -> str:
+    try:
+        when = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso or "?"
+    return _human(int((datetime.now(UTC) - when).total_seconds() * 1000))
+
+
+def _failure_flash(exc: UpstreamError) -> tuple[dict, str]:
+    """Map an upstream failure to (flash payload, log result tag)."""
+    if isinstance(exc, InvalidCode):
+        return {"kind": "invalid_code"}, "code-invalid"
+    if isinstance(exc, PinProtected):
+        return {"kind": "pin_protected"}, "pin-protected"
+    if isinstance(exc, UpstreamRejectedCredential):
+        return {"kind": "credential"}, "credential-rejected"
+    if isinstance(exc, UpstreamRateLimited):
+        return {"kind": "upstream_rate_limited"}, "upstream-rate-limited"
+    return {"kind": "upstream"}, "upstream-unavailable"
+
+
+def create_app(
+    settings: Settings | None = None,
+    upstream: AIOStreamsClient | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    owns_upstream = upstream is None
+    upstream = upstream or AIOStreamsClient(
+        settings.aio_url, settings.aio_credential, settings.upstream_timeout
+    )
+    # Starlette defaults the environment to autoescape on.
+    templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+
+    per_user = SlidingWindowLimiter(settings.user_rate_limit, 60.0)
+    per_ip = SlidingWindowLimiter(settings.ip_rate_limit, 60.0)
+    # Serialise upstream work: AIOStreams' per-IP limiter allows only 5 requests
+    # per 5 s on /api/v1, so concurrent page loads would spend that budget.
+    upstream_gate = asyncio.Semaphore(1)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        logger.info(
+            "aiopass %s up; AIOStreams at %s; credential withheld",
+            __version__,
+            settings.aio_url,
+        )
+        yield
+        if owns_upstream:
+            await upstream.aclose()
+
+    app = FastAPI(
+        title="aiopass",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+
+    def render(request: Request, name: str, status: int = 200, **context):
+        return templates.TemplateResponse(
+            request=request, name=name, context=context, status_code=status
+        )
+
+    def redirect_with_flash(payload: dict, identity):
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(
+            FLASH_COOKIE,
+            _seal_flash(payload, settings.csrf_secret),
+            httponly=True,
+            samesite="lax",
+            secure=identity.proto == "https",
+            path="/",
+        )
+        return response
+
+    @app.exception_handler(Forbidden)
+    async def on_forbidden(request: Request, exc: Forbidden):
+        peer = request.client.host if request.client else "?"
+        logger.warning("403: %s (peer %s)", exc.reason, peer)
+        return render(request, "forbidden.html", status=403)
+
+    @app.exception_handler(Exception)
+    async def on_unexpected(request: Request, _: Exception):
+        logger.exception("unhandled error")
+        return render(
+            request,
+            "error.html",
+            status=500,
+            title="Something went wrong",
+            message="Try again in a moment.",
+            severity="danger",
+        )
+
+    @app.get("/healthz")
+    async def healthz() -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> HTMLResponse:
+        identity = require_bridge_access(request, settings)
+
+        flash_payload = _open_flash(request, settings.csrf_secret)
+        flash_ctx = _flash_context(flash_payload) if flash_payload else None
+
+        profile: Profile | None = None
+        sessions: list[dict] | None = None
+        agents: list[dict] | None = None
+        profile_error = False
+        sessions_error = False
+        known = ""
+        wanted = settings.profile_map.get(identity.user, identity.user)
+        try:
+            async with upstream_gate:
+                snapshot = await upstream.config_snapshot()
+            known = ", ".join(
+                sorted({p.name for p in snapshot.profiles if p.id and p.name})
+            )
+            profile = find_profile(snapshot.profiles, wanted)
+            if profile:
+                if snapshot.api_key_id:
+                    try:
+                        async with upstream_gate:
+                            raw = await upstream.sessions(snapshot.api_key_id)
+                        sessions = [
+                            {
+                                "app": s.app,
+                                "device": s.device,
+                                "profile": s.profile,
+                                "playing": s.playing,
+                                "last_active_rel": _rel_iso(s.last_active),
+                            }
+                            for s in raw
+                        ]
+                    except UpstreamError:
+                        sessions_error = True
+                else:
+                    try:
+                        async with upstream_gate:
+                            raw_agents = await upstream.client_agents()
+                        agents = [
+                            {
+                                "user_agent": a.user_agent,
+                                "requests": a.requests,
+                                "first_seen_rel": _rel_ms(a.first_seen),
+                                "last_seen_rel": _rel_ms(a.last_seen),
+                            }
+                            for a in raw_agents
+                        ]
+                    except UpstreamError:
+                        sessions_error = True
+        except UpstreamError as exc:
+            logger.info(
+                "user=%s ip=%s result=dashboard-upstream-failure detail=%s",
+                identity.user,
+                identity.ip,
+                exc,
+            )
+            profile_error = True
+
+        token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
+        response = render(
+            request,
+            "index.html",
+            user=identity.user,
+            csrf=token,
+            flash=flash_ctx,
+            profile=profile,
+            profile_error=profile_error,
+            wanted=wanted,
+            known_profiles=known,
+            sessions=sessions,
+            agents=agents,
+            sessions_error=sessions_error,
+        )
+        if request.cookies.get(CSRF_COOKIE) != token:
+            response.set_cookie(
+                CSRF_COOKIE,
+                token,
+                httponly=True,
+                samesite="lax",
+                secure=identity.proto == "https",
+                path="/",
+            )
+        if flash_payload:
+            response.delete_cookie(FLASH_COOKIE, path="/")
+        return response
+
+    @app.post("/approve", response_class=HTMLResponse)
+    async def approve(request: Request) -> HTMLResponse:
+        identity = require_bridge_access(request, settings)
+
+        if not per_user.allow(f"user:{identity.user}") or not per_ip.allow(
+            f"ip:{identity.ip}"
+        ):
+            logger.warning("rate limited: user=%s ip=%s", identity.user, identity.ip)
+            return render(request, "rate_limited.html", status=429)
+
+        form = await request.form()
+        form_token = str(form.get("csrf") or "")
+        cookie_token = request.cookies.get(CSRF_COOKIE) or ""
+        if (
+            not form_token
+            or not cookie_token
+            or not hmac.compare_digest(form_token, cookie_token)
+        ):
+            logger.warning("csrf mismatch: user=%s ip=%s", identity.user, identity.ip)
+            return render(
+                request,
+                "error.html",
+                status=403,
+                title="Session expired",
+                message="Open the home page and submit the form again.",
+                severity="warning",
+            )
+
+        code = str(form.get("code") or "").strip()
+        if not CODE_PATTERN.fullmatch(code):
+            logger.info(
+                "user=%s ip=%s result=bad-format", identity.user, identity.ip
+            )
+            return redirect_with_flash({"kind": "bad_format"}, identity)
+
+        wanted = settings.profile_map.get(identity.user, identity.user)
+
+        async with upstream_gate:
+            try:
+                snapshot = await upstream.config_snapshot()
+                profile = find_profile(snapshot.profiles, wanted)
+                if profile is None:
+                    known = ", ".join(
+                        sorted({p.name for p in snapshot.profiles if p.id and p.name})
+                    )
+                    logger.info(
+                        "user=%s wanted=%s ip=%s result=profile-missing",
+                        identity.user,
+                        wanted,
+                        identity.ip,
+                    )
+                    return redirect_with_flash(
+                        {"kind": "profile_missing", "profile": wanted, "known": known},
+                        identity,
+                    )
+                if profile.locked:
+                    logger.info(
+                        "user=%s profile=%s ip=%s result=profile-locked",
+                        identity.user,
+                        profile.id,
+                        identity.ip,
+                    )
+                    return redirect_with_flash({"kind": "pin_protected"}, identity)
+                device = await upstream.approve(code, profile.id)
+            except UpstreamError as exc:
+                payload, result = _failure_flash(exc)
+                logger.info(
+                    "user=%s ip=%s result=%s detail=%s",
+                    identity.user,
+                    identity.ip,
+                    result,
+                    exc,
+                )
+                return redirect_with_flash(payload, identity)
+
+        logger.info(
+            "user=%s profile=%s device=%s ip=%s result=approved",
+            identity.user,
+            profile.name,
+            f"{device.app} on {device.name}",
+            identity.ip,
+        )
+        return redirect_with_flash(
+            {
+                "kind": "approved",
+                "profile": profile.name,
+                "device": f"{device.app} on {device.name}" if device.app else device.name,
+            },
+            identity,
+        )
+
+    return app

@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}aiopass — {{ user }}{% endblock %}
+{% block content %}
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-3">Your profile</h1>
+    {% if profile_error %}
+    <p class="text-body-secondary mb-0">Couldn't load profile information. <a href="/">Retry</a></p>
+    {% elif profile %}
+    <p class="mb-1">Devices you sign in will use the profile
+      <span class="badge text-bg-success">{{ profile.name }}</span></p>
+    <p class="text-body-secondary small mb-0">Its watch history is separate from everyone else's.</p>
+    {% else %}
+    <p class="mb-1"><span class="badge text-bg-warning">No profile yet</span>
+      Your account doesn't map to a profile{% if wanted and wanted != user %} (looked for “{{ wanted }}”){% endif %}.</p>
+    <p class="text-body-secondary small mb-0">Ask the operator to create a profile named “{{ wanted }}”.
+      {% if known_profiles %}Existing profiles: {{ known_profiles }}.{% endif %}</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-3">Add a device</h1>
+    <ol class="text-body-secondary small ps-3">
+      <li>On the device, open the app's sign-in screen and choose <strong>Quick Connect</strong>.</li>
+      <li>Type the six-digit code it shows here.</li>
+    </ol>
+    <form method="post" action="/approve" class="row g-2">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="col-7 col-sm-5">
+        <input class="form-control form-control-lg text-center" style="letter-spacing: 0.4em"
+               name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+               autocomplete="off" required placeholder="123456" aria-label="Quick Connect code">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary btn-lg" type="submit">Approve</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <h1 class="h5 card-title mb-3">Devices</h1>
+    {% if sessions_error %}
+    <p class="text-body-secondary mb-0">Couldn't load the device list. <a href="/">Retry</a></p>
+    {% elif sessions is not none %}
+      {% if sessions %}
+      <div class="table-responsive">
+      <table class="table table-sm align-middle mb-2">
+        <thead><tr><th>Profile</th><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr></thead>
+        <tbody>
+        {% for s in sessions %}
+        <tr>
+          <td>{{ s.profile }}</td>
+          <td>{{ s.app }}</td>
+          <td>{{ s.device }}</td>
+          <td>{{ s.last_active_rel }}</td>
+          <td>{% if s.playing %}{{ s.playing }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <p class="text-body-secondary mb-0">No devices have checked in yet.</p>
+      {% endif %}
+    {% elif agents is not none %}
+      {% if agents %}
+      <div class="table-responsive">
+      <table class="table table-sm align-middle mb-2">
+        <thead><tr><th>Client</th><th>First seen</th><th>Last seen</th><th>Requests</th></tr></thead>
+        <tbody>
+        {% for a in agents %}
+        <tr>
+          <td>{{ a.user_agent }}</td>
+          <td>{{ a.first_seen_rel }}</td>
+          <td>{{ a.last_seen_rel }}</td>
+          <td>{{ a.requests }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}
+      <p class="text-body-secondary mb-0">No clients seen yet.</p>
+      {% endif %}
+      <p class="text-body-secondary small mb-0">Per-device sessions need an AIOStreams API key:
+        create one named “aiopass” under <strong>Connect → API keys</strong> and save.</p>
+    {% else %}
+    <p class="text-body-secondary mb-0">Sign in a device to see it here.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

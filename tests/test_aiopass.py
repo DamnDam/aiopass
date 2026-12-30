@@ -1,0 +1,306 @@
+"""Behavioural tests for aiopass, against a stubbed AIOStreams upstream."""
+
+from __future__ import annotations
+
+import base64
+import logging
+
+from aiopass.ratelimit import SlidingWindowLimiter
+from aiopass.upstream import Profile, find_profile
+
+from .conftest import BRIDGE_HEADERS, client_for, get_csrf
+
+
+async def test_healthz(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+async def test_dashboard_shows_profile_and_sessions(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    assert client.cookies.get("aiopass.csrf")
+    assert 'name="code"' in response.text
+    assert 'name="csrf"' in response.text
+    assert "Living Room TV" in response.text  # session row
+    assert "Some Movie" in response.text  # now playing
+    assert "iPad" in response.text
+
+
+async def test_sessions_use_minted_api_key_token_once(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        await client.get("/", headers=BRIDGE_HEADERS)
+        await client.get("/", headers=BRIDGE_HEADERS)
+    assert len(stub.mint_calls()) == 1
+    assert stub.mint_calls()[0]["body"] == {"id": "keyid123"}
+    sessions_calls = stub.calls_to("/jellyfin/Sessions")
+    assert len(sessions_calls) == 2
+    assert sessions_calls[0]["token"] == "key-token-1"
+
+
+async def test_no_api_key_falls_back_to_client_agents(make_app):
+    app, stub = make_app(api_keys=[])
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "Swiftfin/1.0 (Apple TV)" in response.text
+    assert "API key" in response.text  # the hint
+    assert stub.calls_to("/jellyfin/Sessions") == []
+
+
+async def test_missing_identity_headers_403(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        response = await client.get("/")
+    assert response.status_code == 403
+    assert "Access denied" in response.text
+    assert stub.calls == []
+
+
+async def test_wrong_group_403(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get(
+            "/", headers={"Remote-User": "alice", "Remote-Groups": "other-group"}
+        )
+    assert response.status_code == 403
+
+
+async def test_untrusted_peer_403(make_app):
+    app, _ = make_app()
+    async with client_for(app, peer="192.0.2.9") as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert response.status_code == 403
+
+
+async def test_xff_honoured_only_from_trusted_peer(make_app):
+    env = {"RATE_LIMIT_IP_PER_MINUTE": "1"}
+    app, _ = make_app(env)
+    form = {"code": "000000", "csrf": "x"}  # never reaches CSRF: rate limit first
+    async with client_for(app, peer="10.0.0.5") as client_a:
+        first = await client_a.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Forwarded-For": "198.51.100.7"},
+            data=form,
+        )
+    async with client_for(app, peer="10.0.0.6") as client_b:
+        second = await client_b.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Forwarded-For": "198.51.100.7"},
+            data=form,
+        )
+    # Same claimed client IP behind two trusted proxies: second one is throttled.
+    assert first.status_code != 429
+    assert second.status_code == 429
+
+
+async def test_approve_success_flow(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        assert response.status_code == 303
+        assert response.cookies.get("aiopass.flash")
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "is signed in as" in dashboard.text
+    assert "Swiftfin on Living Room TV" in dashboard.text
+    expected_auth = "Basic " + base64.b64encode(
+        b"018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b:master-s3cret"
+    ).decode()
+    approve = stub.approve_calls()
+    assert approve[-1]["auth"] == expected_auth
+    assert approve[-1]["body"] == {"code": "111111", "profile": "alice"}
+
+
+async def test_mapped_profile_used(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve",
+            headers={"Remote-User": "ada", "Remote-Groups": "family"},
+            data={"code": "111111", "csrf": token},
+        )
+    assert stub.approve_calls()[-1]["body"] == {"code": "111111", "profile": "sam"}
+
+
+async def test_bad_code_format_never_reaches_upstream(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        for code in ("12a456", "12345", "1234567", ""):
+            response = await client.post(
+                "/approve", headers=BRIDGE_HEADERS, data={"code": code, "csrf": token}
+            )
+            assert response.status_code == 303
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "six-digit" in dashboard.text
+    assert stub.approve_calls() == []
+
+
+async def test_unknown_code_clear_error(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "222222", "csrf": token}
+        )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "unknown, expired or already approved" in dashboard.text
+
+
+async def test_profile_missing_on_dashboard(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        response = await client.get(
+            "/", headers={"Remote-User": "mallory", "Remote-Groups": "family"}
+        )
+    assert "No profile yet" in response.text
+    assert "mallory" in response.text
+    assert "Existing profiles: Alice" in response.text
+    assert stub.approve_calls() == []
+
+
+async def test_owner_profile_never_matches(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        response = await client.get(
+            "/",
+            headers={
+                "Remote-User": "018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b",
+                "Remote-Groups": "family",
+            },
+        )
+    assert "No profile yet" in response.text
+
+
+async def test_pin_profile_refused(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve",
+            headers={"Remote-User": "bob", "Remote-Groups": "family"},
+            data={"code": "111111", "csrf": token},
+        )
+        dashboard = await client.get("/", headers={"Remote-User": "bob", "Remote-Groups": "family"})
+    assert "PIN" in dashboard.text
+    assert stub.approve_calls() == []
+
+
+async def test_csrf_missing_403(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        await get_csrf(client)
+        response = await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111"}
+        )
+    assert response.status_code == 403
+    assert stub.approve_calls() == []
+
+
+async def test_csrf_mismatch_403(make_app):
+    app, stub = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers=BRIDGE_HEADERS,
+            data={"code": "111111", "csrf": "not-the-token"},
+        )
+    assert response.status_code == 403
+    assert stub.approve_calls() == []
+
+
+async def test_rate_limit_per_user(make_app):
+    app, _ = make_app({"RATE_LIMIT_USER_PER_MINUTE": "2"})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        statuses = [
+            (
+                await client.post(
+                    "/approve",
+                    headers=BRIDGE_HEADERS,
+                    data={"code": "000000", "csrf": token},
+                )
+            ).status_code
+            for _ in range(3)
+        ]
+    assert statuses == [303, 303, 429]
+
+
+async def test_upstream_rate_limited_flash(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "555555", "csrf": token}
+        )
+        dashboard = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "slow down" in dashboard.text
+
+
+async def test_upstream_list_failure_degrades_page(make_app):
+    app, stub = make_app()
+    stub.user_status = 500
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    assert "Couldn't load profile information" in response.text
+
+
+async def test_upstream_rejects_credential_degrades_page(make_app):
+    app, stub = make_app()
+    stub.user_status = 401
+    async with client_for(app) as client:
+        response = await client.get("/", headers=BRIDGE_HEADERS)
+    assert response.status_code == 200
+    assert "Couldn't load profile information" in response.text
+
+
+async def test_logs_never_contain_code_or_credential(make_app, caplog):
+    app, _ = make_app()
+    caplog.set_level(logging.DEBUG, logger="aiopass")
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "111111", "csrf": token}
+        )
+        await client.post(
+            "/approve", headers=BRIDGE_HEADERS, data={"code": "222222", "csrf": token}
+        )
+    joined = " ".join(record.getMessage() for record in caplog.records)
+    assert "111111" not in joined
+    assert "222222" not in joined
+    assert "master-s3cret" not in joined
+    assert "result=approved" in joined
+    assert "result=code-invalid" in joined
+
+
+def test_find_profile_rules():
+    profiles = [
+        Profile(id="", name="Owner Config", locked=False),
+        Profile(id="sam", name="Samantha", locked=False),
+        Profile(id="bob", name="Bob", locked=True),
+    ]
+    assert find_profile(profiles, "samantha") is not None
+    assert find_profile(profiles, "SAMANTHA") is not None
+    matched = find_profile(profiles, "sam")
+    assert matched is not None and matched.id == "sam"  # id fallback
+    assert find_profile(profiles, "Owner Config") is None  # owner never matches
+    assert find_profile(profiles, "nobody") is None
+
+
+def test_sliding_window_limiter_counts_refused_attempts():
+    limiter = SlidingWindowLimiter(2, 60.0)
+    assert limiter.allow("k")
+    assert limiter.allow("k")
+    assert not limiter.allow("k")  # the refused attempt also counts
+    assert not limiter.allow("k")

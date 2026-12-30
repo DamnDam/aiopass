@@ -1,0 +1,44 @@
+# The aiopass service. Merge it into the compose file that runs your reverse
+# proxy (aiopass must share a network with it; that network's addresses go in
+# TRUSTED_PROXY_CIDR), or run it standalone. Forward-auth wiring and proxy
+# labels are deployment-specific — see docs/example-traefik-authelia.md for a
+# Traefik + Authelia example. Names in <angle brackets> need your values.
+
+services:
+  aiopass:
+    build: .
+    image: aiopass:0.1.0
+    container_name: aiopass
+    restart: unless-stopped
+    environment:
+      AIO_URL: https://aiostreams.example.com
+      AIO_CREDENTIAL_FILE: /run/secrets/aio_credential
+      ALLOWED_GROUP: family
+      # Optional: auth username -> AIOStreams profile name (default: username)
+      # PROFILE_MAP: alice=Alice,bob=Samantha
+      TRUSTED_PROXY_CIDR: 172.20.0.0/16
+      # Optional overrides (defaults: 5 user/min, 30 IP/min)
+      # RATE_LIMIT_USER_PER_MINUTE: "5"
+      # RATE_LIMIT_IP_PER_MINUTE: "30"
+    secrets:
+      - aio_credential
+    networks: [proxy]
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges: true]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+secrets:
+  aio_credential:
+    file: ./secrets/aio_credential   # one line: <uuid>:<password>, chmod 600, gitignored
+
+networks:
+  proxy:
+    external: true   # the network your reverse proxy is attached to
