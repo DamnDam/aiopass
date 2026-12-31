@@ -69,6 +69,11 @@ def resolve_identity(request: Request, settings: Settings) -> Identity:
     )
 
 
+def is_operator(identity: Identity, settings: Settings) -> bool:
+    """Operators are named by the forward-auth group, not by profile."""
+    return bool(settings.operator_group) and settings.operator_group in identity.groups
+
+
 def require_bridge_access(request: Request, settings: Settings) -> Identity:
     """All of GET / and POST /approve must pass every gate."""
     identity = resolve_identity(request, settings)

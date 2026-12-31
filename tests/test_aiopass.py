@@ -8,9 +8,35 @@ import logging
 import pytest
 
 from aiopass.ratelimit import SlidingWindowLimiter
+import sqlite3
+
 from aiopass.upstream import OWNER_SENTINEL, Profile, find_profile
 
-from .conftest import BASE_ENV, BRIDGE_HEADERS, NON_OPERATOR_HEADERS, client_for, get_csrf
+from .conftest import (
+    BASE_ENV,
+    BRIDGE_HEADERS,
+    NON_OPERATOR_HEADERS,
+    UpstreamStub,
+    client_for,
+    get_csrf,
+)
+
+SECOND_PROFILES = [
+    {"id": "", "name": None},  # the owner: never matchable
+    {"id": "zoe", "name": "Zoe"},
+]
+SECOND_CREDENTIAL = "aaaa1111-2222-3333-4444-555566667777:second-s3cret"
+SECOND_URL = "http://second.test"
+
+
+def _second_stub(**kwargs) -> UpstreamStub:
+    defaults = {
+        "profiles": SECOND_PROFILES,
+        "uuid": "aaaa1111-2222-3333-4444-555566667777",
+        "status_base_url": "https://second.example.com",
+    }
+    defaults.update(kwargs)
+    return UpstreamStub(**defaults)
 
 
 async def test_logout_link_only_when_configured(make_app):
@@ -280,7 +306,7 @@ async def test_refresh_unauthenticated_403(make_app):
 
 
 async def test_refresh_upstream_down_keeps_cards_503(make_app):
-    app, stub = make_app(down=True)
+    app, _ = make_app(down=True)
     async with client_for(app) as client:
         response = await client.get("/partials/devices", headers=BRIDGE_HEADERS)
     assert response.status_code == 503
@@ -497,8 +523,8 @@ async def test_profiles_page_lists_mapped_users(make_app):
     # One row per mapped user: alice→Alice, ada→Samantha (seeded by env).
     import re
 
-    assert re.search(r"<td>\s*alice\s*</td>\s*<td>\s*Alice\s*</td>", response.text)
-    assert re.search(r"<td>\s*ada\s*</td>\s*<td>\s*Samantha\s*</td>", response.text)
+    assert re.search(r"<td>\s*alice\s*</td>.*?<td>\s*Alice\s*</td>", response.text, re.S)
+    assert re.search(r"<td>\s*ada\s*</td>.*?<td>\s*Samantha\s*</td>", response.text, re.S)
     # Profiles nobody maps to (Bob) are not listed anymore, and nothing is
     # flagged missing while every mapped profile resolves.
     import re as _re
@@ -512,9 +538,11 @@ async def test_profiles_page_lists_mapped_users(make_app):
     assert "<option value=\"Alice\">" in response.text
     assert "<option value=\"Samantha\">" in response.text
     assert "<option value=\"Bob\">" in response.text  # offered, though unmapped
-    # A special dropdown value opens the configure app's profiles page.
+    # A special dropdown value opens the configure app's profiles page (of
+    # the configuration picked in the form; the per-config URL map is in
+    # the page, and the default's link is its fallback).
     assert response.text.count("<option value=\"__create__\">Create a new profile…</option>") >= 1  # add row (+ missing card when it renders)
-    assert 'window.open("https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure' in response.text
+    assert 'CONFIGURE_URLS = {"": "https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure"}' in response.text
     assert '"/?page=profiles", "_blank", "noopener");' in response.text
     # Both dropdowns default to a blank placeholder; the map select
     # instant-submits a picked profile, the add row waits for its button.
@@ -576,7 +604,7 @@ async def test_operator_can_add_and_remove_mappings(make_app):
         view = await client.get("/profiles", headers=BRIDGE_HEADERS)
         import re
 
-        assert re.search(r"<td>\s*carl\s*</td>\s*<td>\s*Alice\s*</td>", view.text)
+        assert re.search(r"<td>\s*carl\s*</td>.*?<td>\s*Alice\s*</td>", view.text, re.S)
         assert ">missing</span>" not in view.text  # no longer unmatched
 
         # The mapping takes effect for the user's next login.
@@ -710,15 +738,15 @@ async def test_mapping_persists_across_restart(make_app, tmp_path):
         view = await client.get("/profiles", headers=BRIDGE_HEADERS)
     import re
 
-    assert re.search(r"<td>\s*zoe\s*</td>\s*<td>\s*Samantha\s*</td>", view.text)
+    assert re.search(r"<td>\s*zoe\s*</td>.*?<td>\s*Samantha\s*</td>", view.text, re.S)
 
     # …while an env change still updates rows that were only seeded.
     app, _ = make_app({"PROFILE_MAP": "alice=Bob"}, mapping_path=db)
     async with client_for(app) as client:
         view = await client.get("/profiles", headers=BRIDGE_HEADERS)
-    assert re.search(r"<td>\s*alice\s*</td>\s*<td>\s*Bob\s*</td>", view.text)
+    assert re.search(r"<td>\s*alice\s*</td>.*?<td>\s*Bob\s*</td>", view.text, re.S)
     # The manual row survived the env change.
-    assert re.search(r"<td>\s*zoe\s*</td>\s*<td>\s*Samantha\s*</td>", view.text)
+    assert re.search(r"<td>\s*zoe\s*</td>.*?<td>\s*Samantha\s*</td>", view.text, re.S)
 
 
 async def test_operator_without_profile_lands_on_operator_tab(make_app):
@@ -740,7 +768,7 @@ async def test_operator_without_profile_lands_on_operator_tab(make_app):
 
 
 async def test_rejected_credential_is_its_own_operator_state(make_app):
-    app, stub = make_app(user_status=401)
+    app, _ = make_app(user_status=401)
     async with client_for(app) as client:
         response = await client.get("/operator", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
@@ -1169,3 +1197,358 @@ def test_sliding_window_limiter_counts_refused_attempts():
     assert limiter.allow("k")
     assert not limiter.allow("k")  # the refused attempt also counts
     assert not limiter.allow("k")
+
+# --- multi-config: named AIOStreams configurations ---------------------------
+
+
+async def test_config_add_roundtrip(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/configs/add",
+            headers=BRIDGE_HEADERS,
+            data={
+                "name": "Second", "url": SECOND_URL,
+                "credential": SECOND_CREDENTIAL, "csrf": token,
+            },
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "Configuration Second added." in operator.text
+    assert "Second" in operator.text
+    assert "http://second.test" in operator.text
+    # The credential is stored but never rendered.
+    assert "second-s3cret" not in operator.text
+    assert SECOND_CREDENTIAL not in operator.text
+    # The default (env) row is always listed first.
+    assert "default" in operator.text
+
+
+async def test_config_add_rejected_credential_not_stored(make_app):
+    app, _ = make_app(user_status=401)
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/configs/add",
+            headers=BRIDGE_HEADERS,
+            data={
+                "name": "Second", "url": SECOND_URL,
+                "credential": SECOND_CREDENTIAL, "csrf": token,
+            },
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "rejected that uuid:password" in operator.text
+    assert "Configuration Second added." not in operator.text
+    assert "Second" not in operator.text  # nothing was stored
+
+
+async def test_config_add_unreachable_not_stored(make_app):
+    app, _ = make_app(down=True)
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/configs/add",
+            headers=BRIDGE_HEADERS,
+            data={
+                "name": "Second", "url": SECOND_URL,
+                "credential": SECOND_CREDENTIAL, "csrf": token,
+            },
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "didn&#39;t answer" in operator.text  # escaped by the template
+    assert "Second" not in operator.text
+
+
+async def test_config_add_validations(make_app):
+    app, _ = make_app()
+    cases = [
+        ({"name": "default", "credential": SECOND_CREDENTIAL},
+         "“default” is reserved"),
+        ({"name": "bad/name", "credential": SECOND_CREDENTIAL},
+         "“default” is reserved"),
+        ({"name": "Second", "url": "ftp://x.example.com",
+          "credential": SECOND_CREDENTIAL},
+         "must start with http://"),
+        ({"name": "Second", "credential": "just-a-uuid"},
+         "must be uuid:password"),
+    ]
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        for data, expected in cases:
+            payload = {"csrf": token, **data}
+            await client.post(
+                "/configs/add", headers=BRIDGE_HEADERS, data=payload,
+                follow_redirects=False,
+            )
+            operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+            assert expected in operator.text, payload
+            assert "Configuration Second added." not in operator.text
+
+
+async def test_config_remove_in_use_refused(make_app):
+    app, _ = make_app(
+        named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, _second_stub())}
+    )
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "zoe", "profile": "Zoe", "config": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        response = await client.post(
+            "/configs/remove",
+            headers=BRIDGE_HEADERS,
+            data={"name": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "still has mapped users" in operator.text
+    assert "Configuration second removed." not in operator.text
+
+
+async def test_config_remove_after_unmapping(make_app):
+    app, _ = make_app(
+        named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, _second_stub())}
+    )
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "zoe", "profile": "Zoe", "config": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        await client.post(
+            "/profiles/remove",
+            headers=BRIDGE_HEADERS,
+            data={"user": "zoe", "csrf": token},
+            follow_redirects=False,
+        )
+        response = await client.post(
+            "/configs/remove",
+            headers=BRIDGE_HEADERS,
+            data={"name": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "Configuration second removed." in operator.text
+
+
+async def test_user_mapped_to_named_config_uses_it(make_app):
+    second = _second_stub()
+    app, stub = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/profiles/add",
+            headers=BRIDGE_HEADERS,
+            data={"user": "alice", "profile": "Zoe", "config": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+    assert 'text-bg-success">Zoe<' in landing.text  # resolved on the second config
+    assert "second.example.com" in landing.text  # its base URL, not the default's
+
+    # The approval goes to the second instance, never to the default one.
+    async with client_for(app) as client:
+        await client.get("/", headers=BRIDGE_HEADERS)
+        token = client.cookies.get("aiopass.csrf")
+        response = await client.post(
+            "/approve",
+            headers=BRIDGE_HEADERS,
+            data={"code": "111111", "csrf": token},
+        )
+    assert response.status_code in (200, 303)
+    assert second.approve_calls()
+    assert not stub.approve_calls()
+
+
+async def test_config_change_profile_missing_refused(make_app):
+    app, stub = make_app(
+        named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, _second_stub())}
+    )
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        # alice is seeded to Alice on the default config; second has no Alice.
+        response = await client.post(
+            "/profiles/config",
+            headers=BRIDGE_HEADERS,
+            data={"user": "alice", "config": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "doesn&#39;t have a" in view.text and "Alice" in view.text
+
+    # The mapping still points at the default configuration: her approval
+    # keeps hitting the default instance.
+    async with client_for(app) as client:
+        await client.get("/", headers=BRIDGE_HEADERS)
+        token = client.cookies.get("aiopass.csrf")
+        await client.post(
+            "/approve",
+            headers=BRIDGE_HEADERS,
+            data={"code": "111111", "csrf": token},
+        )
+    assert stub.approve_calls()
+
+
+async def test_config_change_moves_user(make_app):
+    second = _second_stub(
+        profiles=[
+            {"id": "", "name": None},
+            {"id": "alice", "name": "Alice"},
+            {"id": "zoe", "name": "Zoe"},
+        ]
+    )
+    app, stub = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        response = await client.post(
+            "/profiles/config",
+            headers=BRIDGE_HEADERS,
+            data={"user": "alice", "config": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "now uses the second configuration" in view.text
+
+    async with client_for(app) as client:
+        await client.get("/", headers=BRIDGE_HEADERS)
+        token = client.cookies.get("aiopass.csrf")
+        await client.post(
+            "/approve",
+            headers=BRIDGE_HEADERS,
+            data={"code": "111111", "csrf": token},
+        )
+    assert second.approve_calls()
+    assert not stub.approve_calls()
+
+
+async def test_profiles_page_and_fragment_list_named_configs(make_app):
+    app, _ = make_app(
+        named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, _second_stub())}
+    )
+    async with client_for(app) as client:
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        fragment = await client.get("/partials/profiles_tab", headers=BRIDGE_HEADERS)
+    assert "<option value=\"second\">second</option>" in view.text
+    assert "<option value=\"second\">second</option>" in fragment.text
+    assert "PROFILE_OPTIONS" in view.text  # per-config profile lists for the JS
+    assert '"second": ["Zoe"]' in view.text
+
+
+async def test_mapping_db_migration_adds_config_column(make_app, tmp_path):
+    db = tmp_path / "mapping.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE mappings ("
+        " user TEXT PRIMARY KEY, profile TEXT NOT NULL, source TEXT NOT NULL,"
+        " updated_at INTEGER NOT NULL);"
+        "INSERT INTO mappings VALUES ('alice', 'Alice', 'seed', 1);"
+    )
+    conn.commit()
+    conn.close()
+
+    app, _ = make_app(mapping_path=str(db))
+    async with client_for(app) as client:
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+    assert landing.status_code == 200
+
+    from aiopass.mapping import MappingStore
+
+    reopened = MappingStore(str(db))
+    assert reopened.mapping_of("alice") == ("Alice", "")  # migrated, default config
+    reopened.close()
+
+async def test_operator_config_switcher_is_view_only(make_app):
+    """The sidebar selector's cookie shows another configuration's cards on
+    all three tabs but never writes: no automatch persistence, no unmatched
+    rows, the own landing is intact."""
+    second = _second_stub(
+        profiles=[{"id": "", "name": None}, {"id": "damien", "name": "Damien"}]
+    )
+    app, _ = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.view_config", "second")
+        home = await client.get("/", headers=damien)
+        assert 'text-bg-success">Damien<' in home.text  # resolved on second
+        assert 'id="config-switcher"' in home.text
+        # The cookie scopes all three tabs at once.
+        devices = await client.get("/devices", headers=damien)
+        activity = await client.get("/activity", headers=damien)
+        assert 'id="config-switcher"' in devices.text
+        assert 'id="config-switcher"' in activity.text
+        assert 'value="second" selected' in devices.text
+        # The Operator tab is scoped by the same selector; the Profiles tab
+        # is not (it manages all configurations).
+        operator_view = await client.get("/operator", headers=damien)
+        assert 'id="config-switcher"' in operator_view.text
+        assert "https://second.example.com" in operator_view.text  # its info card
+        profiles_view = await client.get("/profiles", headers=damien)
+        assert 'id="config-switcher"' not in profiles_view.text
+        client.cookies.set("aiopass.view_config", "")  # switched back to Default
+        own = await client.get("/", headers=damien)
+    assert "No profile yet" in own.text  # nothing was persisted by viewing
+    assert 'text-bg-success">Damien<' not in own.text
+
+
+async def test_config_override_ignored_for_non_operators(make_app):
+    second = _second_stub()
+    app, _ = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.view_config", "second")
+        view = await client.get("/", headers=NON_OPERATOR_HEADERS)
+    assert 'text-bg-success">Alice<' in view.text  # her own mapping's config
+    assert 'id="config-switcher"' not in view.text  # no switcher for regular users
+
+
+async def test_operator_issues_scoped_to_viewed_config(make_app):
+    """The issues card follows the selector: only the viewed
+    configuration's problems, never the other configs'."""
+    broken = _second_stub(down=True)
+    app, _ = make_app(named_configs={"broken": (SECOND_URL, SECOND_CREDENTIAL, broken)})
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        view = await client.get("/operator", headers=damien)  # scoped: default
+    assert "Configuration issues" not in view.text  # default is healthy
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.view_config", "broken")
+        view = await client.get("/operator", headers=damien)
+    assert "Configuration issues" in view.text
+    assert "Configuration “broken” is unreachable" in view.text
+
+
+async def test_config_override_unknown_name_falls_back(make_app):
+    app, _ = make_app()
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.view_config", "nope")
+        view = await client.get("/", headers=damien)
+    assert view.status_code == 200
+    assert "No profile yet" in view.text  # default config, as before
+
+
+async def test_admin_nav_group_only_for_operators(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        operator_view = await client.get("/devices", headers=BRIDGE_HEADERS)
+        user_view = await client.get("/devices", headers=NON_OPERATOR_HEADERS)
+    assert '<div class="nav-group-label">Admin</div>' in operator_view.text
+    assert '<div class="nav-group-label">Admin</div>' not in user_view.text
+    # Operator sits in the AIOPass group (before Admin); only Profiles is Admin.
+    assert operator_view.text.index(">Operator</span>") < operator_view.text.index(
+        '<div class="nav-group-label">Admin</div>'
+    )

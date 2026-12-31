@@ -11,8 +11,26 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
 - **Home** — the profile the visitor's devices will get (unmapped users get a warning), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app**, and the Jellyfin-compatible alternatives.
 - **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile.
 - **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. The code is never recorded.
-- **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
-- **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note), status, and logs.
+- **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown, pick each user's configuration). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
+- **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note, per configuration), the **Configurations** card (named AIOStreams instances users can be mapped to), status, and logs.
+
+## Multiple AIOStreams configurations
+
+The env-defined instance (`AIO_URL` + `AIO_CREDENTIAL`) is always the
+**default** configuration. On the Operator tab's **Configurations** card the
+operator can add more, each with a name, its own URL (blank: the default
+instance's) and its own `uuid:password` — the credential is validated
+against the instance before it is stored and never shown again. On the
+Profiles tab every user mapping also names a configuration, so a user's
+landing page, device sessions and Quick Connect approvals all happen
+against *their* instance/profile. Configurations still in use by a mapping
+can't be removed until their users are remapped. Named configurations live
+in `/data/configs.db` on the same volume.
+
+Operators get a "Viewing configuration" dropdown on Home/Devices/Activity
+(`?config=name`): view-only — the stored mapping and approvals always use
+the user's own configuration. In the sidebar the operator pages are grouped
+under their own **Admin** section.
 
 ## How it works
 

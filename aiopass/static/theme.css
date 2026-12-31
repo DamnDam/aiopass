@@ -218,15 +218,21 @@ body {
   font-weight: 500;
 }
 
-/* Mobile: horizontal pill nav */
+/* Mobile: horizontal pill nav; wraps so the config selector and
+   Sign out stay visible instead of hiding past the scroll edge. */
 .mobile-nav {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   overflow-x: auto;
   padding: 0.6rem 1rem;
   border-bottom: 1px solid var(--ap-surface-border);
   background: #0a0a0a;
+}
+.mobile-nav .form-select {
+  width: auto;
+  min-width: 7.5rem;
 }
 .mobile-nav .nav-row {
   padding: 0.375rem 0.75rem;
