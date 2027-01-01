@@ -3,7 +3,7 @@ name: Release
 # pyproject.toml's version was bumped past the latest published release;
 # merging a labeled PR tags the merge commit v<version>, calls Test & Build
 # (reusable workflow) to build and push the semver image, then publishes
-# the release.
+# the release. The PR carries a sticky comment with the running verdict.
 #
 # Same-repo PRs only: fork runs get a read-only token and could not create
 # the tag. The tag job re-runs the version check on the merge result — a
@@ -46,6 +46,8 @@ jobs:
       || (github.event.action == 'synchronize'
           && contains(github.event.pull_request.labels.*.name, 'release'))
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write  # the sticky release-check comment
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         if: github.event.action != 'unlabeled'
@@ -54,26 +56,48 @@ jobs:
           persist-credentials: false
 
       - name: Version must be bumped past the latest release
+        id: version-check
         if: github.event.action != 'unlabeled'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          comment() {
+            echo "comment<<RELEASE_CHECK_MSG"
+            echo "$1"
+            echo "RELEASE_CHECK_MSG"
+          } >> "$GITHUB_OUTPUT"
+
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
           echo "pyproject.toml version: $version"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            comment "❌ \`pyproject.toml\` version \`$version\` is not X.Y.Z — fix it before merging with the release label."
             echo "::error::pyproject.toml version '$version' is not X.Y.Z"
             exit 1
           fi
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//' || true)"
           echo "latest published release: ${latest:-none}"
           if [ -n "$latest" ] && { [ "$version" = "$latest" ] || [ "$(printf '%s\n' "$latest" "$version" | sort -V | head -1)" != "$latest" ]; }; then
+            comment "❌ \`pyproject.toml\` version \`$version\` does not advance the latest release \`v$latest\` — bump it before merging with the release label."
             echo "::error::pyproject.toml version $version is not greater than the latest release v$latest — bump it before merging with the release label"
             exit 1
           fi
+          comment "✅ Release-ready: merging tags and publishes \`v$version\`."
 
-      - name: Label removed — the version check no longer applies
-        if: github.event.action == 'unlabeled'
-        run: echo "release label removed; the version check is cleared"
+      - name: Remove the sticky verdict (label removed)
+        if: always() && github.event.action == 'unlabeled'
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
+        with:
+          header: release-check
+          number: ${{ github.event.pull_request.number }}
+          delete: true
+
+      - name: Sticky verdict (pass or fail)
+        if: always() && steps.version-check.outcome != 'skipped'
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
+        with:
+          header: release-check
+          number: ${{ github.event.pull_request.number }}
+          message: ${{ steps.version-check.outputs.comment }}
 
   tag:
     name: tag the merge commit
@@ -90,6 +114,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write  # tag
+      pull-requests: write  # the sticky release-check comment
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -103,19 +128,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          comment() {
+            echo "comment<<RELEASE_CHECK_MSG"
+            echo "$1"
+            echo "RELEASE_CHECK_MSG"
+          } >> "$GITHUB_OUTPUT"
+
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
-          echo "pyproject.toml version: $version"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            comment "❌ \`pyproject.toml\` version \`$version\` is not X.Y.Z — release refused."
             echo "::error::pyproject.toml version '$version' is not X.Y.Z"
             exit 1
           fi
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed 's/^v//' || true)"
-          echo "latest published release: ${latest:-none}"
           if [ -n "$latest" ] && { [ "$version" = "$latest" ] || [ "$(printf '%s\n' "$latest" "$version" | sort -V | head -1)" != "$latest" ]; }; then
+            comment "❌ \`pyproject.toml\` version \`$version\` does not advance the latest release \`v$latest\` — release refused."
             echo "::error::pyproject.toml version $version is not greater than the latest release v$latest — release refused"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Sticky verdict (pass or fail)
+        if: always()
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
+        with:
+          header: release-check
+          number: ${{ github.event.pull_request.number }}
+          message: ${{ steps.version.outputs.comment }}
 
       # Via the API, not git push: nothing here needs persisted credentials.
       - name: Tag the merge commit
@@ -126,6 +165,15 @@ jobs:
         run: |
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/tags/v$VERSION" -f "sha=$MERGE_SHA" >/dev/null
+
+      - name: Sticky verdict (releasing)
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
+        with:
+          header: release-check
+          number: ${{ github.event.pull_request.number }}
+          message: >-
+            🚀 Releasing \`v${{ steps.version.outputs.version }}\`: the merge commit is
+            tagged, the image build and the release notes follow.
 
   image:
     name: build and push the release image
@@ -147,9 +195,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write  # the release
+      pull-requests: write  # the sticky release-check comment
     steps:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.tag.outputs.version }}
         run: gh release create "v$VERSION" --title "v$VERSION" --generate-notes
+
+      - name: Sticky verdict (published)
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
+        with:
+          header: release-check
+          number: ${{ github.event.pull_request.number }}
+          message: >-
+            🚀 [Released \`v${{ needs.tag.outputs.version }}\`](https://github.com/${{
+            github.repository }}/releases/tag/v${{ needs.tag.outputs.version }}).
