@@ -12,11 +12,23 @@ def human(delta_ms: int) -> str:
         return "just now"
     if seconds < 120:
         return f"{seconds}s ago"
+        # Literal pairs keep the msgids extractable.
+        return ngettext("%(n)s second ago", "%(n)s seconds ago", seconds) % {
+            "n": seconds,
+        }
     if seconds < 7200:
         return f"{seconds // 60}m ago"
+        minutes = seconds // 60
+        return ngettext("%(n)s minute ago", "%(n)s minutes ago", minutes) % {
+            "n": minutes,
+        }
     if seconds < 172800:
         return f"{seconds // 3600}h ago"
     return f"{seconds // 86400}d ago"
+        hours = seconds // 3600
+        return ngettext("%(n)s hour ago", "%(n)s hours ago", hours) % {"n": hours}
+    days = seconds // 86400
+    return ngettext("%(n)s day ago", "%(n)s days ago", days) % {"n": days}
 
 
 def rel_ms(epoch_ms: int) -> str:

@@ -152,6 +152,29 @@ start without it.
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |
 | `UPSTREAM_TIMEOUT_SECONDS` | no | Default 30 |
 | `SECRET_KEY` | no | Stabilises CSRF tokens across restarts; random per boot otherwise |
+| `AIOPASS_UI_LANG` | no | UI language: `auto` (default, follows each browser's Accept-Language) or a locale code, e.g. `fr` |
+
+## UI languages
+
+The interface is translated with gettext. English is the source language;
+French ships in `aiopass/locales/fr`. Pick a fixed language with
+`AIOPASS_UI_LANG=fr`, or keep `auto` so every browser gets its own
+language (falling back to English).
+
+To add a language: extract the strings and start a new catalog from the
+template (Babel is in the dev dependencies):
+
+```sh
+uv run pybabel extract -F babel.cfg --project=aiopass -o aiopass/locales/messages.pot .
+uv run pybabel init -D messages -i aiopass/locales/messages.pot -d aiopass/locales -l de
+# fill aiopass/locales/de/LC_MESSAGES/messages.po
+uv run pybabel compile -D messages -d aiopass/locales
+```
+
+After UI changes, re-extract (`pybabel extract` + `pybabel update -D
+messages -i aiopass/locales/messages.pot -d aiopass/locales`) and compile.
+The compiled `.mo` files are committed so the Docker build needs no
+translation tooling.
 
 ## Security posture
 

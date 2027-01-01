@@ -1136,7 +1136,7 @@ async def test_upstream_list_failure_degrades_page(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Couldn't reach AIOStreams" in response.text
+    assert "Couldn&#39;t reach AIOStreams" in response.text  # escaped
 
 
 async def test_upstream_rejects_credential_degrades_page(make_app):
@@ -1145,7 +1145,7 @@ async def test_upstream_rejects_credential_degrades_page(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Couldn't reach AIOStreams" in response.text
+    assert "Couldn&#39;t reach AIOStreams" in response.text  # escaped
     # Operators get a toast pointing at the Operator tab's issues card.
     assert 'href="/operator">Operator page</a>' in response.text
 
@@ -1552,3 +1552,66 @@ async def test_admin_nav_group_only_for_operators(make_app):
     assert operator_view.text.index(">Operator</span>") < operator_view.text.index(
         '<div class="nav-group-label">Admin</div>'
     )
+
+# --- i18n: UI languages ------------------------------------------------------
+
+
+FRENCH = {"Accept-Language": "fr-CA,fr;q=0.9,en;q=0.5"}
+
+
+async def test_i18n_negotiates_accept_language(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        fr = await client.get("/", headers={**BRIDGE_HEADERS, **FRENCH})
+        en = await client.get("/", headers=BRIDGE_HEADERS)
+    assert '<html lang="fr"' in fr.text
+    assert "Votre profil" in fr.text and "Ajouter un appareil" in fr.text
+    assert '<html lang="en"' in en.text
+    assert "Your profile" in en.text and "Add a device" in en.text
+
+
+async def test_i18n_configured_locale_wins_over_browser(make_app):
+    app, _ = make_app(env_overrides={"AIOPASS_UI_LANG": "fr"})
+    async with client_for(app) as client:
+        view = await client.get("/", headers=BRIDGE_HEADERS)  # English browser
+    assert '<html lang="fr"' in view.text
+    assert "Votre profil" in view.text
+
+
+async def test_i18n_flash_and_reltime_translated(make_app):
+    app, _ = make_app()
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        await client.post(
+            "/profiles/add",
+            headers={**BRIDGE_HEADERS, **FRENCH},
+            data={"user": "zoe", "profile": "Alice", "csrf": token},
+            follow_redirects=False,
+        )
+        view = await client.get("/profiles", headers={**BRIDGE_HEADERS, **FRENCH})
+    assert "zoe est mappé sur Alice." in view.text  # the flash banner
+
+
+async def test_i18n_plural_reltime(make_app):
+    from aiopass.humanize import humanizers
+
+    from aiopass.i18n import I18n
+
+    i18n = I18n()
+    rel, _ = humanizers(i18n.gettext("fr"), i18n.ngettext("fr"))
+    now = int(__import__("time").time() * 1000)
+    assert rel(now - 31_000) == "il y a 31 secondes"
+    assert rel(now - 5_000) == "il y a 5 secondes"
+    assert rel(now - 3_000) == "à l'instant"
+    assert rel(now - 120_000) == "il y a 2 minutes"
+    assert rel(now - 3 * 3_600_000) == "il y a 3 heures"
+    assert rel(now - 2 * 86_400_000) == "il y a 2 jours"
+    (rel_en, _) = humanizers(i18n.gettext("en"), i18n.ngettext("en"))
+    assert rel_en(now - 31_000) == "31 seconds ago"  # identity English
+
+
+async def test_i18n_unknown_locale_falls_back_to_english(make_app):
+    app, _ = make_app(env_overrides={"AIOPASS_UI_LANG": "de"})
+    async with client_for(app) as client:
+        view = await client.get("/", headers=BRIDGE_HEADERS)
+    assert '<html lang="en"' in view.text  # no de catalog: English
