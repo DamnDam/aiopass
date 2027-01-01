@@ -5,8 +5,8 @@ name: Pull request
 on:
   pull_request:
 
-# The Actions UI run list: the PR's head branch.
-run-name: "Pull request: ${{ github.head_ref || github.ref_name }}"
+# The Actions UI run list: the PR number.
+run-name: "Pull request: ${{ github.event.pull_request.number || github.ref_name }}"
 
 permissions:
   contents: read
