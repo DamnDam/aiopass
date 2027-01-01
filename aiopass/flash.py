@@ -52,152 +52,220 @@ def open_flash(request: Request, secret: bytes) -> dict | None:
     return payload if isinstance(payload, dict) and "kind" in payload else None
 
 
-def flash_context(payload: dict) -> dict:
-    """Turn a signed flash payload into banner text (template escapes the values)."""
+def flash_context(payload: dict, gettext) -> dict:
+    """Turn a signed flash payload into banner text, in the page's language
+    (the template escapes the values)."""
     kind = str(payload.get("kind", ""))
     profile = str(payload.get("profile") or "")
     device = str(payload.get("device") or "")
     if kind == "approved":
+        # The device label joins app and name with a translatable "on" so
+        # "Swiftfin sur Living Room TV" reads right in every language.
+        device_app = str(payload.get("device_app") or "")
+        device_name = str(payload.get("device_name") or "")
+        if device_app and device_name:
+            label = gettext("%(app)s on %(name)s") % {
+                "app": device_app, "name": device_name,
+            }
+        else:
+            label = device
         return {
             "severity": "success",
-            "text": f"{device or 'The device'} is signed in as {profile}.",
+            "text": gettext("%(device)s is signed in as %(profile)s.")
+            % {
+                "device": label or gettext("The device"),
+                "profile": profile,
+            },
         }
     if kind == "invalid_code":
         return {
             "severity": "warning",
-            "text": "That code is unknown, expired or already approved. "
-            "Generate a new one on the device and try again.",
+            "text": gettext(
+                "That code is unknown, expired or already approved. "
+                "Generate a new one on the device and try again."
+            ),
         }
     if kind == "bad_format":
         return {
             "severity": "danger",
-            "text": "Enter the six-digit code exactly as your device shows it.",
+            "text": gettext(
+                "Enter the six-digit code exactly as your device shows it."
+            ),
         }
     if kind == "profile_missing":
         # No profile names here: an authenticated outsider doesn't need the list.
         return {
             "severity": "warning",
-            "text": f'Your profile isn\'t set up yet. Ask the operator to map your account ("{profile}").',
+            "text": gettext(
+                "Your profile isn't set up yet. Ask the operator to map "
+                'your account ("%(account)s").'
+            ) % {"account": profile},
         }
     if kind == "pin_protected":
         return {
             "severity": "warning",
-            "text": "This profile has a PIN, which AIOPass doesn't hold. "
-            "Ask the operator to remove it.",
+            "text": gettext(
+                "This profile has a PIN, which AIOPass doesn't hold. "
+                "Ask the operator to remove it."
+            ),
         }
     if kind == "target_forbidden":
         return {
             "severity": "warning",
-            "text": "Only the operator can approve a code for another profile.",
+            "text": gettext(
+                "Only the operator can approve a code for another profile."
+            ),
         }
     if kind == "rate_limited":
         return {
             "severity": "warning",
-            "text": "Too many attempts. Wait a minute before trying again.",
+            "text": gettext(
+                "Too many attempts. Wait a minute before trying again."
+            ),
         }
     if kind == "credential":
         return {
             "severity": "danger",
-            "text": "AIOStreams rejected the bridge's credential. "
-            "The operator needs to update AIO_CREDENTIAL.",
+            "text": gettext(
+                "AIOStreams rejected the bridge's credential. "
+                "The operator needs to update AIO_CREDENTIAL."
+            ),
         }
     if kind == "upstream_rate_limited":
         return {
             "severity": "warning",
-            "text": "AIOStreams asked the bridge to slow down. "
-            "Wait a few seconds and try again.",
+            "text": gettext(
+                "AIOStreams asked the bridge to slow down. "
+                "Wait a few seconds and try again."
+            ),
         }
     if kind == "mapping_added":
         return {
             "severity": "success",
-            "text": f"Mapped {profile or 'the user'} to {device or 'the profile'}.",
+            "text": gettext(
+                "Mapped %(user)s to %(profile)s."
+            ) % {
+                "user": profile or gettext("the user"),
+                "profile": device or gettext("the profile"),
+            },
         }
     if kind == "mapping_removed":
         return {
             "severity": "success",
-            "text": f"Removed the mapping for {profile or 'the user'}.",
+            "text": gettext(
+                "Removed the mapping for %(user)s."
+            ) % {"user": profile or gettext("the user")},
         }
     if kind == "unmatched_removed":
         return {
             "severity": "success",
-            "text": f"Dismissed the unmatched user {profile or ''}.",
+            "text": gettext(
+                "Dismissed the unmatched user %(user)s."
+            ) % {"user": profile},
         }
     if kind == "mapping_bad_profile":
         return {
             "severity": "danger",
-            "text": "That profile doesn't exist in AIOStreams.",
+            "text": gettext("That profile doesn't exist in AIOStreams."),
         }
     if kind == "mapping_seeded":
         return {
             "severity": "warning",
-            "text": f"{profile or 'That user'} comes from PROFILE_MAP — remove the "
-            "env line (and restart) to drop this mapping.",
+            "text": gettext(
+                "%(user)s comes from PROFILE_MAP — remove the env line "
+                "(and restart) to drop this mapping."
+            ) % {"user": profile or gettext("That user")},
         }
     if kind == "config_added":
         return {
             "severity": "success",
-            "text": f"Configuration {profile or ''} added.",
+            "text": gettext("Configuration %(name)s added.")
+            % {"name": profile},
         }
     if kind == "config_removed":
         return {
             "severity": "success",
-            "text": f"Configuration {profile or ''} removed.",
+            "text": gettext("Configuration %(name)s removed.")
+            % {"name": profile},
         }
     if kind == "config_mapped":
         return {
             "severity": "success",
-            "text": f"{profile or 'The user'} now uses the {device or 'default'} configuration.",
+            "text": gettext(
+                "%(user)s now uses the %(config)s configuration."
+            ) % {
+                "user": profile or gettext("The user"),
+                "config": device or gettext("default"),
+            },
         }
     if kind == "config_in_use":
         return {
             "severity": "warning",
-            "text": f"“{profile or 'That configuration'}” still has mapped users. "
-            "Remove those mappings on the Profiles tab first.",
+            "text": gettext(
+                "“%(config)s” still has mapped users. Remove those "
+                "mappings on the Profiles tab first."
+            ) % {"config": profile or gettext("That configuration")},
         }
     if kind == "config_duplicate":
         return {
             "severity": "warning",
-            "text": f"A configuration named “{profile or ''}” already exists.",
+            "text": gettext(
+                "A configuration named “%(name)s” already exists."
+            ) % {"name": profile},
         }
     if kind == "config_profile_missing":
         return {
             "severity": "warning",
-            "text": f"“{device or 'That configuration'}” doesn't have a "
-            f"“{profile or ''}” profile. Remove the mapping and add it again "
-            "on that configuration.",
+            "text": gettext(
+                "“%(config)s” doesn't have a “%(profile)s” profile. "
+                "Remove the mapping and add it again on that configuration."
+            ) % {
+                "config": device or gettext("That configuration"),
+                "profile": profile,
+            },
         }
     if kind == "config_unreachable":
         return {
             "severity": "warning",
-            "text": "The configuration didn't answer. Check its URL and that the "
-            "instance is up, then try again.",
+            "text": gettext(
+                "The configuration didn't answer. Check its URL and that "
+                "the instance is up, then try again."
+            ),
         }
     if kind == "config_bad_credential":
         return {
             "severity": "danger",
-            "text": "AIOStreams rejected that uuid:password. Check the credential "
-            "and try again.",
+            "text": gettext(
+                "AIOStreams rejected that uuid:password. Check the "
+                "credential and try again."
+            ),
         }
     if kind == "config_bad_name":
         return {
             "severity": "danger",
-            "text": "Use a name of letters, digits, spaces, dots, dashes or "
-            "underscores — “default” is reserved.",
+            "text": gettext(
+                "Use a name of letters, digits, spaces, dots, dashes or "
+                "underscores — “default” is reserved."
+            ),
         }
     if kind == "config_bad_url":
         return {
             "severity": "danger",
-            "text": "The URL must start with http:// or https://.",
+            "text": gettext(
+                "The URL must start with http:// or https://."
+            ),
         }
     if kind == "config_bad_credential_format":
         return {
             "severity": "danger",
-            "text": "The credential must be uuid:password.",
+            "text": gettext("The credential must be uuid:password."),
         }
     return {
         "severity": "danger",
-        "text": "The bridge couldn't complete the request. Try again in a moment; "
-        "if it keeps failing, tell the operator.",
+        "text": gettext(
+            "The bridge couldn't complete the request. Try again in a "
+            "moment; if it keeps failing, tell the operator."
+        ),
     }
 
 
@@ -241,13 +309,17 @@ def redirect_with_flash(
     return response
 
 
+def flash_severity(payload: dict) -> str:
+    """The banner severity for a payload kind, without building its text."""
+    return flash_context(payload, str)[ "severity" ]
+
+
 def json_flash(payload: dict, identity: Identity, secret: bytes) -> Response:
     """Answer for fetch submissions: success carries the flash cookie, the
     page reloads for the banner; errors are bodyless status codes — the
     page builds its own message."""
-    context = flash_context(payload)
     status = FLASH_STATUS.get(payload.get("kind", ""), 200)
-    if context["severity"] != "success":
+    if flash_severity(payload) != "success":
         return Response(status_code=status)
     response = JSONResponse({"ok": True}, status_code=status)
     # Banner survives the reload the page performs next.

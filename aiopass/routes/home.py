@@ -267,6 +267,9 @@ def build(ctx) -> APIRouter:
                 "kind": "approved",
                 "profile": profile.name or "the default profile",
                 "device": device_label,
+                # The banner renders "app on name" in the page's language.
+                "device_app": device.app,
+                "device_name": device.name,
             }
         )
 

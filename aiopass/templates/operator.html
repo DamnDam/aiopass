@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}AIOPass — Operator{% endblock %}
+{% block title %}AIOPass — {{ gettext("Operator") }}{% endblock %}
 {% block content %}
 {% if issues %}
 <div class="card border-{{ 'danger' if issues[0].severity == 'danger' else 'warning' }} mb-4">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2">Configuration issues</h1>
+    <h1 class="h5 card-title mb-2">{{ gettext("Configuration issues") }}</h1>
     <ul class="mb-0 ps-3">
       {% for issue in issues %}
       <li>

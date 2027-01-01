@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from .audit import AuditLog
 from .authz import Identity, is_operator
 from .config import Settings
-from .humanize import rel_iso, rel_ms
 from .mapping import MappingStore
 from .pool import UpstreamPool
 from .upstream import Profile, UpstreamError, UpstreamRejectedCredential, find_profile
@@ -127,8 +126,8 @@ class Dashboard:
                         {
                             "user_agent": a.user_agent,
                             "requests": a.requests,
-                            "first_seen_rel": rel_ms(a.first_seen),
-                            "last_seen_rel": rel_ms(a.last_seen),
+                            "first_seen": a.first_seen,
+                            "last_seen": a.last_seen,
                         }
                         for a in raw_agents
                     ]
@@ -166,7 +165,7 @@ class Dashboard:
                                 "app": s.app,
                                 "device": s.device,
                                 "playing": s.playing,
-                                "last_active_rel": rel_iso(s.last_active),
+                                "last_active": s.last_active,
                             }
                             for s in raw
                             if keep_all or s.profile.casefold() == mine

@@ -1,50 +1,51 @@
 {% extends "base.html" %}
-{% block title %}AIOPass — Home{% endblock %}
+{% block title %}AIOPass — {{ gettext("Home") }}{% endblock %}
 {% block content %}
 {% if profile_error %}
 <div class="alert alert-warning alert-dismissible fade show" role="alert">
-  AIOPass can't reach AIOStreams right now.
-  {%- if is_owner %} Check the <a href="/operator">Operator page</a> for details and fixes.
-  {%- else %} Try again in a moment.{% endif %}
-  <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  {% trans %}AIOPass can't reach AIOStreams right now.{% endtrans %}
+  {%- if is_owner %} {% trans %}Check the <a href="/operator">Operator page</a> for details and fixes.{% endtrans %}
+  {%- else %} {% trans %}Try again in a moment.{% endtrans %}{% endif %}
+  <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="{{ gettext('Close') }}"></button>
 </div>
 {% endif %}
 <div class="card mb-4">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2">Your profile</h1>
+    <h1 class="h5 card-title mb-2">{{ gettext("Your profile") }}</h1>
     {% if profile_error %}
-    <p class="text-body-secondary mb-0">Couldn't reach AIOStreams. Retry in a moment.</p>
+    <p class="text-body-secondary mb-0">{{ gettext("Couldn't reach AIOStreams. Retry in a moment.") }}</p>
     {% elif profile %}
-    <p class="mb-1">Devices you sign in will use the profile
+    <p class="mb-1">{% trans %}Devices you sign in will use the profile{% endtrans %}
       <span class="badge text-bg-success">{{ profile.name or "@default" }}</span></p>
-    <p class="text-body-secondary small mb-0">Its watch history is separate from everyone else's.</p>
+    <p class="text-body-secondary small mb-0">{{ gettext("Its watch history is separate from everyone else's.") }}</p>
     {% else %}
-    <p class="mb-1"><span class="badge text-bg-warning">No profile yet</span>
-      Your account doesn't map to a profile{% if wanted and wanted != user %} (looked for “{{ wanted }}”){% endif %}.</p>
-    <p class="text-body-secondary small mb-0">Ask the operator to map your account (“{{ wanted }}”) to a profile.</p>
+    <p class="mb-1"><span class="badge text-bg-warning">{{ gettext("No profile yet") }}</span>
+      {% trans %}Your account doesn't map to a profile{% endtrans %}{% if wanted and wanted != user %} {% trans account=wanted %}(looked for “{{ account }}”){% endtrans %}{% endif %}.</p>
+    <p class="text-body-secondary small mb-0">{% trans account=wanted %}Ask the operator to map your account (“{{ account }}”) to a profile.{% endtrans %}</p>
     {% endif %}
   </div>
 </div>
 
 <div class="card mb-4">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2">Add a device</h1>
+    <h1 class="h5 card-title mb-2">{{ gettext("Add a device") }}</h1>
     <ol class="text-body-secondary small ps-3">
-      <li>On the device, open the app's sign-in screen and choose <strong>Quick Connect</strong>.</li>
-      <li>Type the six-digit code it shows here.</li>
+      <li>{% trans %}On the device, open the app's sign-in screen and choose <strong>Quick Connect</strong>.{% endtrans %}</li>
+      <li>{% trans %}Type the six-digit code it shows here.{% endtrans %}</li>
     </ol>
     <form id="approve-form" method="post" action="/approve" class="row g-2 align-items-center">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="col-6 col-sm-4">
         <input class="form-control text-center" style="letter-spacing: 0.3em"
                name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
-               autocomplete="off" required placeholder="123456" aria-label="Quick Connect code">
+               autocomplete="off" required placeholder="123456" aria-label="{{ gettext('Quick Connect code') }}">
       </div>
       {% if is_owner %}
       <div class="col-auto">
-        <select name="target" class="form-select" aria-label="Profile to approve for">
-          {% if profile %}<option value="">My profile ({{ profile.name or owner_name or "@default" }})</option>{% endif %}
-          <option value="@default">{{ owner_name or "@default" }} (config)</option>
+        <select name="target" class="form-select" aria-label="{{ gettext('Profile to approve for') }}">
+          {% set my_name = profile.name or owner_name or "@default" %}
+          {% if profile %}<option value="">{% trans name=my_name %}My profile ({{ name }}){% endtrans %}</option>{% endif %}
+          <option value="@default">{% trans name=owner_name or "@default" %}{{ name }} (config){% endtrans %}</option>
           {% for name in profile_names %}
           <option value="{{ name }}">{{ name }}</option>
           {% endfor %}
@@ -52,7 +53,7 @@
       </div>
       {% endif %}
       <div class="col-auto">
-        <button class="btn btn-primary" type="submit">Approve</button>
+        <button class="btn btn-primary" type="submit">{{ gettext("Approve") }}</button>
       </div>
     </form>
   </div>
@@ -60,32 +61,32 @@
 
 <div class="card mb-4">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2">Get the app</h1>
-    <p class="text-body-secondary small">The <strong>AIOStreams app</strong> plays your catalogs and streams
-      with your profile — the same app everywhere.</p>
+    <h1 class="h5 card-title mb-2">{{ gettext("Get the app") }}</h1>
+    <p class="text-body-secondary small">{% trans %}The <strong>AIOStreams app</strong> plays your catalogs and streams
+      with your profile — the same app everywhere.{% endtrans %}</p>
     <div class="row g-2">
-      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="{{ public_url }}/jellyfin/web/#/" target="_blank" rel="noopener">Open in browser</a></div>
-      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/android" target="_blank" rel="noopener">Android phone / TV</a></div>
-      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/desktop" target="_blank" rel="noopener">Windows / Mac / Linux</a></div>
-      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://docs.aiostreams.viren070.me/apps/apple" target="_blank" rel="noopener">iPhone / iPad / Apple TV</a></div>
-      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/webos" target="_blank" rel="noopener">LG TVs</a></div>
-      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/tizen" target="_blank" rel="noopener">Samsung TVs</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="{{ public_url }}/jellyfin/web/#/" target="_blank" rel="noopener">{{ gettext("Open in browser") }}</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/android" target="_blank" rel="noopener">{{ gettext("Android phone / TV") }}</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/desktop" target="_blank" rel="noopener">{{ gettext("Windows / Mac / Linux") }}</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://docs.aiostreams.viren070.me/apps/apple" target="_blank" rel="noopener">{{ gettext("iPhone / iPad / Apple TV") }}</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/webos" target="_blank" rel="noopener">{{ gettext("LG TVs") }}</a></div>
+      <div class="col-sm-6"><a class="btn btn-outline-secondary w-100" href="https://github.com/Viren070/AIOStreams/releases/tag/tizen" target="_blank" rel="noopener">{{ gettext("Samsung TVs") }}</a></div>
     </div>
     {% if public_url %}
     <hr>
-    <h2 class="h6 card-subtitle mb-2">Server address to enter in the app</h2>
+    <h2 class="h6 card-subtitle mb-2">{{ gettext("Server address to enter in the app") }}</h2>
     <input class="form-control text-center" readonly value="{{ public_url }}"
-           onclick="this.select()" aria-label="AIOStreams server address">
+           onclick="this.select()" aria-label="{{ gettext('AIOStreams server address') }}">
     {% endif %}
   </div>
 </div>
 
 <div class="card">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2">Other apps that work</h1>
-    <p class="text-body-secondary small mb-2">Your configuration is also a Jellyfin-compatible server, so
+    <h1 class="h5 card-title mb-2">{{ gettext("Other apps that work") }}</h1>
+    <p class="text-body-secondary small mb-2">{% trans %}Your configuration is also a Jellyfin-compatible server, so
       Jellyfin apps sign in too — enter the same server address, pick the profile, leave the password box for
-      the operator (or a profile's PIN after a slash).</p>
+      the operator (or a profile's PIN after a slash).{% endtrans %}</p>
     <div class="d-flex flex-wrap gap-2">
       <span class="badge text-bg-secondary">Swiftfin (Apple)</span>
       <span class="badge text-bg-secondary">Findroid (Android)</span>
@@ -95,8 +96,8 @@
       <span class="badge text-bg-secondary">Infuse (Apple)</span>
     </div>
     <p class="text-body-secondary small mt-2 mb-0">
-      The AIOStreams app is the better fit where it runs — see the
-      <a href="https://docs.aiostreams.viren070.me/apps/jellyfin" target="_blank" rel="noopener">Jellyfin apps notes</a>.
+      {% trans %}The AIOStreams app is the better fit where it runs — see the{% endtrans %}
+      <a href="https://docs.aiostreams.viren070.me/apps/jellyfin" target="_blank" rel="noopener">{{ gettext("Jellyfin apps notes") }}</a>.
     </p>
   </div>
 </div>
@@ -108,20 +109,15 @@
   // body isn't trusted for user-facing text. Without JS the form posts
   // natively and the answers render as pages.
   const APPROVE_MESSAGES = {
-    400: ["danger", "Enter the six-digit code exactly as your device shows it."],
-    403: ["warning", "Session expired. Reload the page and try again."],
-    404: ["warning", "Your profile isn't set up yet. "
-         + "Ask the operator to map your account."],
-    409: ["warning", "That code is unknown, expired or already approved. "
-         + "Generate a new one on the device and try again."],
-    422: ["warning", "Only the operator can approve a code for another profile."],
-    428: ["warning", "This profile has a PIN, which AIOPass doesn't hold. "
-         + "Ask the operator to remove it."],
-    429: ["warning", "Too many attempts. Wait a minute before trying again."],
-    502: ["danger", "AIOStreams rejected the bridge's credential. "
-         + "The operator needs to update it."],
-    503: ["danger", "The bridge couldn't complete the request. "
-         + "Try again in a moment."],
+    400: ["danger", {{ gettext("Enter the six-digit code exactly as your device shows it.") | tojson }}],
+    403: ["warning", {{ gettext("Session expired. Reload the page and try again.") | tojson }}],
+    404: ["warning", {{ gettext("Your profile isn't set up yet. Ask the operator to map your account.") | tojson }}],
+    409: ["warning", {{ gettext("That code is unknown, expired or already approved. Generate a new one on the device and try again.") | tojson }}],
+    422: ["warning", {{ gettext("Only the operator can approve a code for another profile.") | tojson }}],
+    428: ["warning", {{ gettext("This profile has a PIN, which AIOPass doesn't hold. Ask the operator to remove it.") | tojson }}],
+    429: ["warning", {{ gettext("Too many attempts. Wait a minute before trying again.") | tojson }}],
+    502: ["danger", {{ gettext("AIOStreams rejected the bridge's credential. The operator needs to update it.") | tojson }}],
+    503: ["danger", {{ gettext("The bridge couldn't complete the request. Try again in a moment.") | tojson }}],
   };
 
   const approveForm = document.getElementById("approve-form");
@@ -142,12 +138,11 @@
         return;
       }
       const [severity, text] = APPROVE_MESSAGES[response.status]
-        ?? ["warning", "The request didn't reach AIOPass properly. "
-           + "Reload the page and try again."];
+        ?? ["warning", {{ gettext("The request didn't reach AIOPass properly. Reload the page and try again.") | tojson }}];
       showBanner(severity, text);
       refreshCards();  // failed attempts land in Recent activity too
     } catch {
-      showBanner("warning", "Network error. Reload the page and try again.");
+      showBanner("warning", {{ gettext("Network error. Reload the page and try again.") | tojson }});
       refreshCards();
     } finally {
       button.disabled = false;
@@ -164,7 +159,7 @@
     const close = document.createElement("button");
     close.type = "button";
     close.className = "btn-close";
-    close.setAttribute("aria-label", "Close");
+    close.setAttribute("aria-label", {{ gettext("Close") | tojson }});
     close.setAttribute("data-bs-dismiss", "alert");
     banner.appendChild(close);
     document.querySelector("main")?.prepend(banner);

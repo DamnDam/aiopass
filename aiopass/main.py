@@ -23,6 +23,7 @@ from .authz import Forbidden
 from .config import Settings
 from .config_store import ConfigStore
 from .dashboard import Dashboard
+from .i18n import I18n
 from .mapping import MappingStore
 from .overview import Overview
 from .pool import UpstreamPool
@@ -85,7 +86,9 @@ def create_app(
     templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
     build_sha = os.environ.get("AIOPASS_BUILD_SHA", "dev")[:7]
     build_date = os.environ.get("AIOPASS_BUILD_DATE", "")
-    pages = Pages(templates, settings, __version__, build_sha, build_date)
+    pages = Pages(
+        templates, settings, __version__, build_sha, build_date, I18n()
+    )
     # Serialise upstream work: AIOStreams' per-IP limiter allows only 5 requests
     # per 5 s on /api/v1, so concurrent page loads would spend that budget.
     gate = asyncio.Semaphore(1)

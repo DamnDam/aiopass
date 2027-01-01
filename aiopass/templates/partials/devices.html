@@ -3,28 +3,28 @@
 <div class="card">
   <div class="card-body">
     <div class="d-flex align-items-center justify-content-between mb-3">
-      <h1 class="h5 card-title mb-0">Devices</h1>
+      <h1 class="h5 card-title mb-0">{{ gettext("Devices") }}</h1>
       {% if is_owner and profile_names %}
-      <select id="profile-filter" class="form-select form-select-sm w-auto" aria-label="Filter by profile">
+      <select id="profile-filter" class="form-select form-select-sm w-auto" aria-label="{{ gettext('Filter by profile') }}">
         <option value="@default">{{ owner_name or "@default" }}</option>
         {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
-        <option value="">All profiles</option>
+        <option value="">{{ gettext("All profiles") }}</option>
       </select>
       {% endif %}
     </div>
     {% if sessions_error %}
-    <p class="text-body-secondary mb-0">Couldn't load the device list. <a href="/devices">Retry</a></p>
+    <p class="text-body-secondary mb-0">{{ gettext("Couldn't load the device list.") }} <a href="/devices">{{ gettext("Retry") }}</a></p>
     {% elif sessions is not none %}
       {% if sessions %}
       <div class="table-responsive">
       <table id="devices-table" class="table table-sm align-middle mb-2">
-        <thead><tr><th>App</th><th>Device</th><th>Last active</th><th>Now playing</th></tr></thead>
+        <thead><tr><th>{{ gettext("App") }}</th><th>{{ gettext("Device") }}</th><th>{{ gettext("Last active") }}</th><th>{{ gettext("Now playing") }}</th></tr></thead>
         <tbody>
         {% for s in sessions %}
         <tr data-profile="{{ s.profile_key }}">
           <td>{{ s.app }}</td>
           <td>{{ s.device }}</td>
-          <td>{{ s.last_active_rel }}</td>
+          <td>{{ rel_iso(s.last_active) }}</td>
           <td>{% if s.playing %}{{ s.playing }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
         </tr>
         {% endfor %}
@@ -32,13 +32,13 @@
       </table>
       </div>
       {% else %}
-      <p class="text-body-secondary mb-0">No devices have checked in yet.</p>
+      <p class="text-body-secondary mb-0">{{ gettext("No devices have checked in yet.") }}</p>
       {% endif %}
     {% else %}
       <div class="alert alert-warning mb-0" role="alert">
-        Per-device sessions need an AIOStreams API key:
-        create one named “aiopass” under <strong>Connect → API keys</strong> and save.
-        {%- if is_owner %} See the <a href="/operator">Operator page</a> for the direct link.{% endif %}
+        {% trans %}Per-device sessions need an AIOStreams API key:
+        create one named “aiopass” under <strong>Connect → API keys</strong> and save.{% endtrans %}
+        {%- if is_owner %} {% trans %}See the <a href="/operator">Operator page</a> for the direct link.{% endtrans %}{% endif %}
       </div>
     {% endif %}
   </div>

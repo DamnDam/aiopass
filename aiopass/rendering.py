@@ -10,6 +10,8 @@ from fastapi.templating import Jinja2Templates
 from .authz import Identity
 from .config import Settings
 from .flash import CSRF_COOKIE, FLASH_COOKIE, flash_context, open_flash
+from .humanize import humanizers
+from .i18n import I18n
 
 _ICONS = {
     "home": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -29,20 +31,20 @@ def _item(path: str, title: str, href: str, icon: str) -> dict:
     }
 
 
-def _nav_groups(path: str, is_owner: bool) -> list[dict]:
+def _nav_groups(path: str, is_owner: bool, gettext) -> list[dict]:
     """Sidebar sections: everyone's pages, then the operator's own group."""
     aiopass = [
-        _item(path, "Home", "/", "home"),
-        _item(path, "Devices", "/devices", "devices"),
-        _item(path, "Activity", "/activity", "activity"),
+        _item(path, gettext("Home"), "/", "home"),
+        _item(path, gettext("Devices"), "/devices", "devices"),
+        _item(path, gettext("Activity"), "/activity", "activity"),
     ]
     if is_owner:
-        aiopass.append(_item(path, "Operator", "/operator", "operator"))
+        aiopass.append(_item(path, gettext("Operator"), "/operator", "operator"))
     groups = [{"label": "AIOPass", "links": aiopass}]
     if is_owner:
         groups.append({
-            "label": "Admin",
-            "links": [_item(path, "Profiles", "/profiles", "profiles")],
+            "label": gettext("Admin"),
+            "links": [_item(path, gettext("Profiles"), "/profiles", "profiles")],
         })
     return groups
 
@@ -57,18 +59,39 @@ class Pages:
         version: str,
         build_sha: str,
         build_date: str,
+        i18n: I18n,
     ):
         self._templates = templates
         self._settings = settings
         self._version = version
         self._build_sha = build_sha
         self._build_date = build_date
+        self._i18n = i18n
+        # {% trans %} blocks resolve gettext/ngettext through the render
+        # context, so each render uses its own locale; the variable
+        # substitution happens in the compiled template (oldstyle).
+        templates.env.add_extension("jinja2.ext.i18n")
+        templates.env.install_null_translations()
+
+    def _locale(self, request: Request) -> str:
+        return self._i18n.pick(
+            request.headers.get("accept-language", ""), self._settings.ui_lang
+        )
 
     def render(self, request: Request, name: str, status: int = 200, **context) -> Response:
+        locale = self._locale(request)
+        gettext = self._i18n.gettext(locale)
+        ngettext = self._i18n.ngettext(locale)
+        rel, rel_iso = humanizers(gettext, ngettext)
+        context.setdefault("gettext", gettext)
+        context.setdefault("ngettext", ngettext)
+        context.setdefault("locale", locale)
+        context.setdefault("rel", rel)
+        context.setdefault("rel_iso", rel_iso)
         context.setdefault("logout_url", self._settings.logout_url)
         context.setdefault(
             "nav_groups",
-            _nav_groups(request.url.path, bool(context.get("is_owner"))),
+            _nav_groups(request.url.path, bool(context.get("is_owner")), gettext),
         )
         context.setdefault("version", self._version)
         context.setdefault("build_sha", self._build_sha)
@@ -86,9 +109,12 @@ class Pages:
         message: str,
         severity: str = "danger",
     ) -> Response:
+        # Titles/messages come from the routes as English literals; the
+        # catalog carries them.
+        gettext = self._i18n.gettext(self._locale(request))
         return self.render(
-            request, "error.html", status=status, title=title,
-            message=message, severity=severity,
+            request, "error.html", status=status,
+            title=gettext(title), message=gettext(message), severity=severity,
         )
 
     def forbidden(self, request: Request) -> Response:
@@ -101,7 +127,10 @@ class Pages:
         """Render a page that may show a one-shot flash banner and needs a
         CSRF token (the landing form and the Profiles tab both do)."""
         flash_payload = open_flash(request, self._settings.csrf_secret)
-        flash_ctx = flash_context(flash_payload) if flash_payload else None
+        gettext = self._i18n.gettext(self._locale(request))
+        flash_ctx = (
+            flash_context(flash_payload, gettext) if flash_payload else None
+        )
         token = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
         response = self.render(
             request,

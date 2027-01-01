@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}AIOPass — Profiles{% endblock %}
+{% block title %}AIOPass — {{ gettext("Profiles") }}{% endblock %}
 {% block content %}
 <div id="live-cards">
   {% include "partials/profiles_tab.html" %}
@@ -18,13 +18,13 @@
     if (!select) return;
     const wanted = keep ?? select.value;
     select.innerHTML = "";
-    const placeholder = new Option("Profile…", "");
+    const placeholder = new Option({{ gettext("Profile…") | tojson }}, "");
     placeholder.selected = true;
     select.append(placeholder);
     for (const name of PROFILE_OPTIONS[configName] ?? []) {
       select.append(new Option(name, name));
     }
-    select.append(new Option("Create a new profile…", "__create__"));
+    select.append(new Option({{ gettext("Create a new profile…") | tojson }}, "__create__"));
     if (wanted && wanted !== "__create__"
         && [...select.options].some((o) => o.value === wanted)) {
       select.value = wanted;

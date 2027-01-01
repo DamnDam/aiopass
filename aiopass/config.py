@@ -103,6 +103,7 @@ class Settings:
     user_rate_limit: int  # approvals per user per minute
     ip_rate_limit: int  # requests per client IP per minute
     upstream_timeout: float
+    ui_lang: str  # UI language: a locale code or "auto" (Accept-Language)
     csrf_secret: bytes
 
     @classmethod
@@ -151,5 +152,6 @@ class Settings:
             user_rate_limit=_int_env(env, "RATE_LIMIT_USER_PER_MINUTE", 5),
             ip_rate_limit=_int_env(env, "RATE_LIMIT_IP_PER_MINUTE", 30),
             upstream_timeout=_int_env(env, "UPSTREAM_TIMEOUT_SECONDS", 30),
+            ui_lang=_get(env, "AIOPASS_UI_LANG").strip() or "auto",
             csrf_secret=csrf_secret,
         )

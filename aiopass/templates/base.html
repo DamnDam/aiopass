@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-bs-theme="dark">
+<html lang="{{ locale }}" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@
     <div class="nav-group-label">{{ group.label }}</div>
     {% if group.label == "AIOPass" and config_switch %}
     <select id="config-switcher" class="form-select form-select-sm mx-2 mb-1"
-            aria-label="Viewed configuration"
+            aria-label="{{ gettext('Viewed configuration') }}"
             onchange="document.cookie = 'aiopass.view_config=' + encodeURIComponent(this.value) + '; path=/; samesite=lax'; location.reload()">
       {% for c in config_switch.options %}
       <option value="{{ c.key }}" {% if config_switch.current == c.key %}selected{% endif %}>{{ c.name }}</option>
@@ -35,7 +35,7 @@
     {% endfor %}
     <div class="sidebar-footer">
       <span class="badge text-bg-secondary">{{ user }}</span>
-      {% if logout_url %}<a class="nav-row py-1 px-2" href="{{ logout_url }}">Sign out</a>{% endif %}
+      {% if logout_url %}<a class="nav-row py-1 px-2" href="{{ logout_url }}">{{ gettext("Sign out") }}</a>{% endif %}
     </div>
   </aside>
 
@@ -46,7 +46,7 @@
     {% endfor %}{% endfor %}
     {% if config_switch %}
     <select class="form-select form-select-sm flex-shrink-0 config-switcher"
-            aria-label="Viewed configuration"
+            aria-label="{{ gettext('Viewed configuration') }}"
             onchange="document.cookie = 'aiopass.view_config=' + encodeURIComponent(this.value) + '; path=/; samesite=lax'; location.reload()">
       {% for c in config_switch.options %}
       <option value="{{ c.key }}" {% if config_switch.current == c.key %}selected{% endif %}>{{ c.name }}</option>
@@ -54,14 +54,14 @@
     </select>
     {% endif %}
     <span class="badge text-bg-secondary ms-auto flex-shrink-0">{{ user }}</span>
-    {% if logout_url %}<a class="nav-row flex-shrink-0" href="{{ logout_url }}">Sign out</a>{% endif %}
+    {% if logout_url %}<a class="nav-row flex-shrink-0" href="{{ logout_url }}">{{ gettext("Sign out") }}</a>{% endif %}
   </nav>
 
   <main class="content">
     {% if flash %}
     <div class="alert alert-{{ flash.severity }} alert-dismissible" role="alert">
       {{ flash.text }}
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="{{ gettext('Close') }}"></button>
     </div>
     {% endif %}
     {% block content %}{% endblock %}
