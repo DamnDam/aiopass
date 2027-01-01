@@ -13,6 +13,10 @@ on:
   pull_request:
     types: [labeled, unlabeled, closed]
 
+# The Actions UI run list: the PR's head branch (the released version only
+# becomes known after the tag job runs).
+run-name: "Release: ${{ github.head_ref || github.ref_name }}"
+
 permissions:
   contents: read
 
