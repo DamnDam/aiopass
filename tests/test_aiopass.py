@@ -1089,6 +1089,7 @@ def test_data_mount_enforced(make_app, monkeypatch, tmp_path):
     monkeypatch.setattr("aiopass.main.os.path.ismount", lambda p: True)
     monkeypatch.setattr("aiopass.main.MAPPING_DB_PATH", str(tmp_path / "mapping.db"))
     monkeypatch.setattr("aiopass.main.AUDIT_PATH", str(tmp_path / "audit.jsonl"))
+    monkeypatch.setattr("aiopass.main.CONFIG_DB_PATH", str(tmp_path / "configs.db"))
     create_app(Settings.from_env(BASE_ENV))
 
 
