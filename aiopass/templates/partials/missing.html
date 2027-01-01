@@ -29,6 +29,8 @@
             <select class="form-select form-select-sm map-select" name="profile"
                     aria-label="{{ gettext('Map') }} {{ m.user }}">
               <option value="" selected>{{ gettext("Map…") }}</option>
+              {% set default_name = owner_names.get("") %}
+              <option value="@default">{% if default_name %}{{ default_name }} (default){% else %}{{ gettext("Default profile") }}{% endif %}</option>
               {% for name in profile_options[""] or [] %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
               <option value="__create__">{{ gettext("Create a new profile…") }}</option>
             </select>

@@ -7,10 +7,10 @@ import logging
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from ..authz import require_bridge_access
+from ..authz import is_operator, require_bridge_access
 from ..flash import csrf_ok, redirect_with_flash, request_csrf
-from ..routes import operator_denied
-from ..upstream import UpstreamError, find_profile
+from ..routes import ERROR_OPEN_PROFILES_AGAIN, ERROR_SESSION_EXPIRED, operator_denied
+from ..upstream import OWNER_SENTINEL, UpstreamError, find_profile
 
 logger = logging.getLogger("aiopass")
 
@@ -51,6 +51,15 @@ def build(ctx) -> APIRouter:
         data["profile_options"] = {
             row["key"]: sorted(
                 {p.name for p in row["snapshot"].profiles if p.id and p.name}
+            )
+            for row in overview
+            if row["snapshot"] is not None
+        }
+        # The default profile's own name per configuration, for the
+        # "Default profile (Name)" selector labels.
+        data["owner_names"] = {
+            row["key"]: next(
+                (p.name for p in row["snapshot"].profiles if not p.id), ""
             )
             for row in overview
             if row["snapshot"] is not None
@@ -102,9 +111,10 @@ def build(ctx) -> APIRouter:
         return pages.error(
             request,
             status=403,
-            title="Session expired",
-            message=f"Open the {page} page and submit the form again.",
+            title=ERROR_SESSION_EXPIRED,
+            message=ERROR_OPEN_PROFILES_AGAIN,
             severity="warning",
+            is_owner=is_operator(identity, ctx.settings),
         )
 
     @router.post("/profiles/add", response_class=HTMLResponse)
@@ -138,17 +148,22 @@ def build(ctx) -> APIRouter:
                 {"kind": "mapping_bad_profile"}, identity,
                 settings.csrf_secret, path="/profiles",
             )
-        mapping.set(user, match.name, "manual", config_name)
+        # The default profile is stored as the sentinel even when the
+        # instance gave it a name — only the sentinel resolves back to it
+        # (a name lookup never matches the owner profile).
+        profile_label = OWNER_SENTINEL if not match.id else match.name
+        mapping.set(user, profile_label, "manual", config_name)
         mapping.discard_unmatched(user)
         ctx.audit.record(
-            user=user, ip=identity.ip, result="mapping-added", profile=match.name
+            user=user, ip=identity.ip, result="mapping-added", profile=profile_label
         )
         logger.info(
             "user=%s mapped=%s profile=%s config=%s ip=%s result=mapping-added",
-            user, identity.user, match.name, config_name or "default", identity.ip,
+            user, identity.user, profile_label,
+            config_name or "default", identity.ip,
         )
         return redirect_with_flash(
-            {"kind": "mapping_added", "profile": user, "device": match.name},
+            {"kind": "mapping_added", "profile": user, "device": profile_label},
             identity, settings.csrf_secret, path="/profiles",
         )
 

@@ -73,10 +73,26 @@ class Pages:
         templates.env.add_extension("jinja2.ext.i18n")
         templates.env.install_null_translations()
 
+    UI_LANG_COOKIE = "aiopass.ui_lang"
+
     def _locale(self, request: Request) -> str:
+        """Per-user choice first (footer picker cookie), then
+        AIOPASS_UI_LANG (auto = the browser's Accept-Language), English
+        always the fallback."""
+        cookie = request.cookies.get(self.UI_LANG_COOKIE)
+        if cookie and cookie in self._i18n.available:
+            return cookie
         return self._i18n.pick(
             request.headers.get("accept-language", ""), self._settings.ui_lang
         )
+
+    def _lang_switch(self, locale: str) -> dict | None:
+        """Footer picker data: the available locales, when there is a
+        choice; hidden for a single-language install."""
+        options = self._i18n.available
+        if len(options) < 2:
+            return None
+        return {"current": locale, "options": options}
 
     def render(self, request: Request, name: str, status: int = 200, **context) -> Response:
         locale = self._locale(request)
@@ -96,6 +112,7 @@ class Pages:
         context.setdefault("version", self._version)
         context.setdefault("build_sha", self._build_sha)
         context.setdefault("build_date", self._build_date)
+        context.setdefault("lang_switch", self._lang_switch(locale))
         return self._templates.TemplateResponse(
             request=request, name=name, context=context, status_code=status
         )
@@ -108,13 +125,17 @@ class Pages:
         title: str,
         message: str,
         severity: str = "danger",
+        **context,
     ) -> Response:
-        # Titles/messages come from the routes as English literals; the
-        # catalog carries them.
+        # Titles/messages come from the routes as N_()-marked literals
+        # (extractable); the catalog carries them and they translate
+        # here. Extra context (e.g. the sidebar's config switcher)
+        # flows through to the chrome.
         gettext = self._i18n.gettext(self._locale(request))
         return self.render(
             request, "error.html", status=status,
             title=gettext(title), message=gettext(message), severity=severity,
+            **context,
         )
 
     def forbidden(self, request: Request) -> Response:

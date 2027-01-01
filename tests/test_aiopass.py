@@ -6,6 +6,7 @@ import base64
 import logging
 
 import pytest
+import re
 
 from aiopass.ratelimit import SlidingWindowLimiter
 import sqlite3
@@ -548,9 +549,44 @@ async def test_profiles_page_lists_mapped_users(make_app):
     # instant-submits a picked profile, the add row waits for its button.
     assert '<option value="" selected>Profile…</option>' in response.text
     assert 'map-select' in response.text
-    assert 'onchange=' not in response.text  # inline handlers moved to the page script
+    # Inline handlers moved to the page script — the only ones left are
+    # the language/config pickers in the chrome (footer, sidebar).
+    assert response.text.count("onchange=") == 1
     # Deep link into the configure app's profiles page, on the signed-in URL.
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=profiles"' in response.text
+
+
+async def test_automatch_can_be_disabled_by_env(make_app):
+    """PROFILE_AUTO_MATCH=off: first logins never map themselves; the
+    user shows up in the missing-mappings card for the operator."""
+    app, _ = make_app(env_overrides={"PROFILE_AUTO_MATCH": "off", "PROFILE_MAP": ""})
+    async with client_for(app) as client:
+        response = await client.get(
+            "/", headers={"Remote-User": "alice", "Remote-Groups": "family"}
+        )
+        assert "No profile yet" in response.text  # nothing was auto-mapped
+        operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert "alice" in operator.text  # the missing-mappings card lists her
+        assert "auto-matched" not in operator.text  # and nothing mapped itself
+        activity = await client.get("/activity", headers=BRIDGE_HEADERS)
+        assert "auto-matched" not in activity.text
+
+
+def test_automatch_env_rejects_junk():
+    from aiopass.config import ConfigError, Settings
+
+    with pytest.raises(ConfigError, match="must be a boolean"):
+        Settings.from_env({**BASE_ENV, "PROFILE_AUTO_MATCH": "sometimes"})
+
+
+async def test_automatch_env_accepts_explicit_on(make_app):
+    app, _ = make_app(env_overrides={"PROFILE_AUTO_MATCH": "1", "PROFILE_MAP": ""})
+    async with client_for(app) as client:
+        await client.get(
+            "/", headers={"Remote-User": "alice", "Remote-Groups": "family"}
+        )
+        activity = await client.get("/activity", headers=BRIDGE_HEADERS)
+    assert "auto-matched" in activity.text
 
 
 async def test_automatch_persists_mapping_on_first_login(make_app):
@@ -750,14 +786,15 @@ async def test_mapping_persists_across_restart(make_app, tmp_path):
 
 
 async def test_operator_without_profile_lands_on_operator_tab(make_app):
-    """No redirect for profile-less operators — the landing shows the toast."""
+    """No redirect for profile-less operators — no nag card for them."""
     app, _ = make_app({"PROFILE_MAP": ""})
     # damien matches no profile name, so automatch can't rescue the landing.
     damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
     async with client_for(app) as client:
         response = await client.get("/", headers=damien, follow_redirects=False)
         assert response.status_code == 200
-        assert "No profile yet" in response.text
+        assert "No profile yet" not in response.text  # operators aren't nagged
+        assert "Add a device" in response.text  # the normal landing, untouched
 
     # An operator WITH a profile keeps the regular landing page (no toast).
     app, _ = make_app()  # BASE_ENV maps alice→Alice
@@ -1055,14 +1092,39 @@ def test_data_mount_enforced(make_app, monkeypatch, tmp_path):
     create_app(Settings.from_env(BASE_ENV))
 
 
-async def test_default_mapping_is_dead(make_app):
-    """Mapping to @default no longer grants anything — it resolves to nothing."""
+async def test_add_mapping_to_default_profile(make_app):
+    """The profile selector offers the default profile; mapping to it
+    stores the sentinel and the banner says so."""
+    app, _ = make_app({"PROFILE_MAP": ""})
+    async with client_for(app) as client:
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+        assert 'value="@default"' in view.text  # in the add-row selector
+        token = await get_csrf(client)
+        await client.post(
+            "/profiles/add", headers=BRIDGE_HEADERS,
+            data={"user": "zoe", "profile": "@default", "config": "", "csrf": token},
+            follow_redirects=False,
+        )
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert "z est mappé sur @default." in view.text or \
+        "Mapped zoe to @default." in view.text
+    assert re.search(r"<td>\s*zoe\s*</td>.*?<td>\s*@default\s*</td>", view.text, re.S)
+    # The user's landing resolves to the default profile, not "no profile".
+    async with client_for(app) as client:
+        landing = await client.get(
+            "/", headers={"Remote-User": "zoe", "Remote-Groups": "family"}
+        )
+    assert 'text-bg-success">@default<' in landing.text
+
+
+async def test_default_mapping_targets_the_default_profile(make_app):
+    """@default maps the user to the configuration's default profile."""
     app, _ = make_app({"PROFILE_MAP": "alice=@default"})
     async with client_for(app) as client:
         response = await client.get("/", headers=NON_OPERATOR_HEADERS)
     assert response.status_code == 200
-    assert "No profile yet" in response.text  # the mapping resolves to nothing
-    assert "looked for \u201c@default\u201d" in response.text
+    assert 'text-bg-success">@default<' in response.text  # the default profile
+    assert "No profile yet" not in response.text
 
 
 async def test_pin_profile_refused(make_app):
@@ -1136,7 +1198,9 @@ async def test_upstream_list_failure_degrades_page(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Couldn&#39;t reach AIOStreams" in response.text  # escaped
+    # Operators keep the plain landing; the degradation shows in the toast.
+    assert "can't reach AIOStreams" in response.text
+    assert "Add a device" in response.text
 
 
 async def test_upstream_rejects_credential_degrades_page(make_app):
@@ -1145,7 +1209,9 @@ async def test_upstream_rejects_credential_degrades_page(make_app):
     async with client_for(app) as client:
         response = await client.get("/", headers=BRIDGE_HEADERS)
     assert response.status_code == 200
-    assert "Couldn&#39;t reach AIOStreams" in response.text  # escaped
+    # Operators keep the plain landing; the degradation shows in the toast.
+    assert "can't reach AIOStreams" in response.text
+    assert "Add a device" in response.text
     # Operators get a toast pointing at the Operator tab's issues card.
     assert 'href="/operator">Operator page</a>' in response.text
 
@@ -1171,7 +1237,7 @@ async def test_logs_never_contain_code_or_credential(make_app, caplog):
 
 def test_find_profile_owner_rules():
     profiles = [Profile(id="", name="", locked=False), Profile(id="sam", name="Sam", locked=False)]
-    assert find_profile(profiles, OWNER_SENTINEL) is None  # the sentinel is not a mapping
+    assert find_profile(profiles, OWNER_SENTINEL) is profiles[0]  # explicit default target
     assert find_profile(profiles, "") is None  # id match still denied
     assert find_profile(profiles, "Owner Config") is None
     assert find_profile(profiles, "default") is None  # near-misses don't match
@@ -1356,7 +1422,8 @@ async def test_user_mapped_to_named_config_uses_it(make_app):
             follow_redirects=False,
         )
         landing = await client.get("/", headers=BRIDGE_HEADERS)
-    assert 'text-bg-success">Zoe<' in landing.text  # resolved on the second config
+    # Operators: the resolved profile shows in the approval target dropdown.
+    assert "My profile (Zoe)" in landing.text
     assert "second.example.com" in landing.text  # its base URL, not the default's
 
     # The approval goes to the second instance, never to the default one.
@@ -1484,7 +1551,7 @@ async def test_operator_config_switcher_is_view_only(make_app):
     async with client_for(app) as client:
         client.cookies.set("aiopass.view_config", "second")
         home = await client.get("/", headers=damien)
-        assert 'text-bg-success">Damien<' in home.text  # resolved on second
+        assert "My profile (Damien)" in home.text  # resolved on second
         assert 'id="config-switcher"' in home.text
         # The cookie scopes all three tabs at once.
         devices = await client.get("/devices", headers=damien)
@@ -1501,8 +1568,8 @@ async def test_operator_config_switcher_is_view_only(make_app):
         assert 'id="config-switcher"' not in profiles_view.text
         client.cookies.set("aiopass.view_config", "")  # switched back to Default
         own = await client.get("/", headers=damien)
-    assert "No profile yet" in own.text  # nothing was persisted by viewing
-    assert 'text-bg-success">Damien<' not in own.text
+    assert "No profile yet" not in own.text  # operators aren't nagged; and
+    assert 'text-bg-success">Damien<' not in own.text  # nothing was persisted
 
 
 async def test_config_override_ignored_for_non_operators(make_app):
@@ -1538,7 +1605,8 @@ async def test_config_override_unknown_name_falls_back(make_app):
         client.cookies.set("aiopass.view_config", "nope")
         view = await client.get("/", headers=damien)
     assert view.status_code == 200
-    assert "No profile yet" in view.text  # default config, as before
+    assert "No profile yet" not in view.text  # operator: no nag card
+    assert "Add a device" in view.text  # default config landing, as before
 
 
 async def test_admin_nav_group_only_for_operators(make_app):
@@ -1565,9 +1633,9 @@ async def test_i18n_negotiates_accept_language(make_app):
         fr = await client.get("/", headers={**BRIDGE_HEADERS, **FRENCH})
         en = await client.get("/", headers=BRIDGE_HEADERS)
     assert '<html lang="fr"' in fr.text
-    assert "Votre profil" in fr.text and "Ajouter un appareil" in fr.text
+    assert "Ajouter un appareil" in fr.text and "Obtenir l&#39;appli" in fr.text
     assert '<html lang="en"' in en.text
-    assert "Your profile" in en.text and "Add a device" in en.text
+    assert "Add a device" in en.text and "Get the app" in en.text
 
 
 async def test_i18n_configured_locale_wins_over_browser(make_app):
@@ -1575,7 +1643,7 @@ async def test_i18n_configured_locale_wins_over_browser(make_app):
     async with client_for(app) as client:
         view = await client.get("/", headers=BRIDGE_HEADERS)  # English browser
     assert '<html lang="fr"' in view.text
-    assert "Votre profil" in view.text
+    assert "Ajouter un appareil" in view.text
 
 
 async def test_i18n_flash_and_reltime_translated(make_app):
@@ -1615,3 +1683,54 @@ async def test_i18n_unknown_locale_falls_back_to_english(make_app):
     async with client_for(app) as client:
         view = await client.get("/", headers=BRIDGE_HEADERS)
     assert '<html lang="en"' in view.text  # no de catalog: English
+
+
+async def test_unreachable_config_keeps_sidebar_selector(make_app):
+    """When the viewed configuration is down, the 503 error page still
+    carries the sidebar's config selector — it never disappears."""
+    broken = _second_stub(down=True)
+    app, _ = make_app(named_configs={"down": (SECOND_URL, SECOND_CREDENTIAL, broken)})
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.view_config", "down")
+        view = await client.get("/activity", headers=damien)
+    assert view.status_code == 503
+    assert 'id="config-switcher"' in view.text  # selector survives
+    assert "down" in view.text  # listed as a choice
+    assert 'href="/operator"' in view.text  # the admin tabs survive too
+    assert 'href="/profiles"' in view.text
+    async with client_for(app) as client:
+        view = await client.get("/activity", headers=damien)  # healthy default
+    assert view.status_code == 200
+
+
+async def test_i18n_footer_language_picker_and_cookie(make_app):
+    """The footer carries a discreet language dropdown; picking one
+    sticks (cookie) and beats the browser's Accept-Language."""
+    app, _ = make_app()
+    async with client_for(app) as client:
+        view = await client.get("/", headers={**BRIDGE_HEADERS, **FRENCH})
+    assert 'aria-label="Langue de l&#39;interface"' in view.text
+    assert '<option value="en"' in view.text and '<option value="fr"' in view.text
+    assert '<option value="fr" selected' in view.text  # his negotiation
+    async with client_for(app) as client:
+        # English browser but French picked in the footer: French wins.
+        client.cookies.set("aiopass.ui_lang", "fr")
+        view = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "Ajouter un appareil" in view.text
+    # Junk cookie: falls back to negotiation, never errors.
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.ui_lang", "xx")
+        view = await client.get("/", headers=BRIDGE_HEADERS)
+    assert '<html lang="en"' in view.text
+
+
+async def test_i18n_footer_picker_hidden_without_choice(make_app, monkeypatch):
+    """A single-language install shows no picker: nothing to switch."""
+    import aiopass.i18n as i18n_module
+
+    monkeypatch.setattr(i18n_module, "available_locales", lambda directory=None: ["en"])
+    app, _ = make_app()
+    async with client_for(app) as client:
+        view = await client.get("/", headers=BRIDGE_HEADERS)
+    assert "aiopass.ui_lang" not in view.text

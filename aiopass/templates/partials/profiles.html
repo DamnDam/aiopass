@@ -6,10 +6,6 @@
   <div class="card-body">
     <div class="d-flex align-items-center justify-content-between mb-2">
       <h1 class="h5 card-title mb-0">{{ gettext("Profiles") }}</h1>
-      <a class="btn btn-primary btn-sm"
-         href="{{ configure_url }}/?page=profiles" target="_blank" rel="noopener">
-        {{ gettext("Edit profiles in AIOStreams") }}
-      </a>
     </div>
     <p class="text-body-secondary small mb-2">{% trans %}Who signs in as which AIOStreams profile, on which configuration. A
       first login matching a profile name (any letter case) of the default
@@ -65,6 +61,8 @@
           <select class="form-select form-select-sm" name="profile" form="add-mapping"
                   id="add-profile-select" aria-label="{{ gettext('Profile') }}" required>
             <option value="" selected>{{ gettext("Profile…") }}</option>
+            {% set default_name = owner_names.get("") %}
+            <option value="@default">{% if default_name %}{{ default_name }} (default){% else %}{{ gettext("Default profile") }}{% endif %}</option>
             {% for name in profile_options[""] or [] %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
             <option value="__create__">{{ gettext("Create a new profile…") }}</option>
           </select>

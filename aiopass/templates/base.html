@@ -69,6 +69,15 @@
       <a href="https://github.com/DamnDam/aiopass" target="_blank" rel="noopener"
          class="link-secondary link-underline-opacity-0">AIOPass</a>
       {{ version }} · build {{ build_sha }}{% if build_date %} · {{ build_date }}{% endif %}
+      {% if lang_switch %}
+      <select class="form-select form-select-sm d-inline-block w-auto ms-3 text-body-secondary"
+              aria-label="{{ gettext('UI language') }}"
+              onchange="document.cookie = 'aiopass.ui_lang=' + encodeURIComponent(this.value) + '; path=/; samesite=lax'; location.reload()">
+        {% for code in lang_switch.options %}
+        <option value="{{ code }}" {% if lang_switch.current == code %}selected{% endif %}>{{ code }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
     </footer>
   </main>
 </div>

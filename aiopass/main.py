@@ -28,7 +28,14 @@ from .mapping import MappingStore
 from .overview import Overview
 from .pool import UpstreamPool
 from .rendering import Pages
-from .routes import Context, home, operator, profiles
+from .routes import (
+    ERROR_INTERNAL,
+    ERROR_INTERNAL_MESSAGE,
+    Context,
+    home,
+    operator,
+    profiles,
+)
 from .upstream import AIOStreamsClient
 
 logger = logging.getLogger("aiopass")
@@ -145,8 +152,8 @@ def create_app(
         return pages.error(
             request,
             status=500,
-            title="Something went wrong",
-            message="Try again in a moment.",
+            title=ERROR_INTERNAL,
+            message=ERROR_INTERNAL_MESSAGE,
         )
 
     app.include_router(home.build(ctx))

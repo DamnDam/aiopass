@@ -17,6 +17,7 @@ from ..authz import Identity, is_operator
 from ..config import Settings
 from ..config_store import ConfigStore
 from ..dashboard import Dashboard
+from ..i18n import N_
 from ..mapping import MappingStore
 from ..overview import Overview
 from ..pool import UpstreamPool
@@ -24,6 +25,19 @@ from ..rendering import Pages
 from ..upstream import AIOStreamsClient
 
 VIEW_CONFIG_COOKIE = "aiopass.view_config"
+
+# Error-page strings. They reach Pages.error as keyword arguments, which
+# babel would never extract, so they live here behind the N_ marker;
+# Pages.error translates them at render time.
+ERROR_UNREACHABLE = N_("AIOStreams unreachable")
+ERROR_UNREACHABLE_MESSAGE = N_(
+    "The configuration list couldn't load. Try again in a moment."
+)
+ERROR_SESSION_EXPIRED = N_("Session expired")
+ERROR_OPEN_HOME_AGAIN = N_("Open the home page and submit the form again.")
+ERROR_OPEN_PROFILES_AGAIN = N_("Open the Profiles page and submit the form again.")
+ERROR_INTERNAL = N_("Something went wrong")
+ERROR_INTERNAL_MESSAGE = N_("Try again in a moment.")
 
 
 @dataclass(frozen=True)

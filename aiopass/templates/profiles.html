@@ -11,6 +11,7 @@
   // server for every known configuration ('' = the default).
   const PROFILE_OPTIONS = {{ profile_options | tojson }};
   const CONFIGURE_URLS = {{ configure_urls | tojson }};
+  const OWNER_NAMES = {{ owner_names | tojson }};
 
   // Rebuild a profile dropdown for a configuration; keeps the current or a
   // requested selection when it still exists.
@@ -21,6 +22,10 @@
     const placeholder = new Option({{ gettext("Profile…") | tojson }}, "");
     placeholder.selected = true;
     select.append(placeholder);
+    const owner = OWNER_NAMES[configName] ?? "";
+    select.append(new Option(
+      owner ? owner + " (default)" : {{ gettext("Default profile") | tojson }},
+      "@default"));
     for (const name of PROFILE_OPTIONS[configName] ?? []) {
       select.append(new Option(name, name));
     }
@@ -49,8 +54,11 @@
     }
     if (select.value === "__create__") {
       select.value = "";
-      const form = select.closest("form");
-      const config = form?.querySelector(".config-pick, #add-config-select")?.value ?? "";
+      // The add row's selects sit outside its form (form= attributes), so
+      // only the missing-mapping rows have one to query — take the add
+      // row's config select directly otherwise.
+      const config = (select.closest("form")?.querySelector(".config-pick")
+        ?? document.getElementById("add-config-select"))?.value ?? "";
       window.open((CONFIGURE_URLS[config] ?? {{ configure_url | tojson }})
         + "/?page=profiles", "_blank", "noopener");
       return;

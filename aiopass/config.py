@@ -79,6 +79,19 @@ def _int_env(env: Mapping[str, str], name: str, default: int, minimum: int = 1) 
     return value
 
 
+def _bool_env(env: Mapping[str, str], name: str, default: bool) -> bool:
+    """Boolean env switch: empty keeps the default; 0/false/off/no
+    disable (any letter case); anything else is a config error."""
+    raw = _get(env, name).strip().lower()
+    if not raw:
+        return default
+    if raw in ("0", "false", "off", "no"):
+        return False
+    if raw in ("1", "true", "on", "yes"):
+        return True
+    raise ConfigError(f"{name} must be a boolean (on/off), not {raw!r}")
+
+
 def _header_names(
     env: Mapping[str, str], name: str, default: str
 ) -> tuple[str, ...]:
@@ -98,6 +111,7 @@ class Settings:
     remote_groups_headers: tuple[str, ...]
     operator_group: str  # forward-auth group whose members get operator powers
     profile_map: dict[str, str]  # seeds the persisted mapping (mapping.db)
+    auto_match: bool  # first login matching a profile name maps automatically
     logout_url: str  # optional auth-server logout link shown in the sidebar
     public_url: str  # optional AIOStreams address shown on the landing page
     user_rate_limit: int  # approvals per user per minute
@@ -146,6 +160,7 @@ class Settings:
                 env, "REMOTE_GROUPS_HEADER", "Remote-Groups"
             ),
             profile_map=_profile_map(_get(env, "PROFILE_MAP")),
+            auto_match=_bool_env(env, "PROFILE_AUTO_MATCH", True),
             operator_group=_get(env, "OPERATOR_GROUP").strip(),
             logout_url=_get(env, "LOGOUT_URL").strip(),
             public_url=_get(env, "PUBLIC_URL").strip().rstrip("/"),

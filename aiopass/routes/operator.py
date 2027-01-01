@@ -8,10 +8,16 @@ import logging
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from ..authz import require_bridge_access
+from ..authz import is_operator, require_bridge_access
 from ..flash import csrf_ok, redirect_with_flash
 from ..overview import CONFIG_NAME_PATTERN, CONFIG_PROBE_TIMEOUT
-from ..routes import config_switch, operator_denied, view_override
+from ..routes import (
+    ERROR_OPEN_PROFILES_AGAIN,
+    ERROR_SESSION_EXPIRED,
+    config_switch,
+    operator_denied,
+    view_override,
+)
 from ..upstream import UpstreamError, UpstreamRejectedCredential
 
 logger = logging.getLogger("aiopass")
@@ -91,9 +97,10 @@ def build(ctx) -> APIRouter:
         return pages.error(
             request,
             status=403,
-            title="Session expired",
-            message="Open the Profiles page and submit the form again.",
+            title=ERROR_SESSION_EXPIRED,
+            message=ERROR_OPEN_PROFILES_AGAIN,
             severity="warning",
+            is_owner=is_operator(identity, ctx.settings),
         )
 
     @router.post("/configs/add", response_class=HTMLResponse)
@@ -154,9 +161,9 @@ def build(ctx) -> APIRouter:
                 {"kind": "config_duplicate", "profile": name}, identity,
                 settings.csrf_secret, path="/profiles",
             )
-        ctx.audit.record(
-            user=identity.user, ip=identity.ip, result="config-added", profile=name
-        )
+        # No profile is touched by this event; the Activity table's
+        # Profile cell shows its dash for it.
+        ctx.audit.record(user=identity.user, ip=identity.ip, result="config-added")
         logger.info(
             "config=%s url=%s operator=%s ip=%s result=config-added",
             name, url, identity.user, identity.ip,
@@ -186,7 +193,6 @@ def build(ctx) -> APIRouter:
         if configs.remove(name):
             ctx.audit.record(
                 user=identity.user, ip=identity.ip, result="config-removed",
-                profile=name,
             )
             logger.info(
                 "config=%s operator=%s ip=%s result=config-removed",

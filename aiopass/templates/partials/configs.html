@@ -7,10 +7,7 @@
     <div class="card">
       <div class="card-body">
         <h1 class="h5 card-title mb-2">{{ gettext("Configurations") }}</h1>
-        <p class="text-body-secondary small mb-2">{% trans %}Named AIOStreams instances the mappings above can point at. The
-          default is the env-defined instance (AIO_URL + AIO_CREDENTIAL).
-          Adding validates the URL and uuid:password against the instance
-          first.{% endtrans %}</p>
+        <p class="text-body-secondary small mb-2">{% trans %}Named AIOStreams instances the mappings above can point at.{% endtrans %}</p>
         <table class="table table-sm align-middle mb-2">
           <thead><tr><th>{{ gettext("Name") }}</th><th>{{ gettext("URL") }}</th><th>{{ gettext("Profiles") }}</th><th>{{ gettext("Status") }}</th><th class="w-auto"></th></tr></thead>
           <tbody>
@@ -20,6 +17,10 @@
             <td class="text-break">{{ row.url }}</td>
             <td>{% if row.snapshot %}{{ row.profiles }}{% else %}—{% endif %}</td>
             <td>
+              {% if row.configure_url %}
+              <a href="{{ row.configure_url }}/?page=profiles" target="_blank" rel="noopener"
+                 class="text-decoration-none">
+              {% endif %}
               {% if row.status == 'ok' %}
               <span class="badge text-bg-success">{{ gettext("up") }}</span>
               {% elif row.status == 'rejected' %}
@@ -27,6 +28,7 @@
               {% else %}
               <span class="badge text-bg-warning">{{ gettext("unreachable") }}</span>
               {% endif %}
+              {% if row.configure_url %}</a>{% endif %}
             </td>
             <td class="text-end">
               {% if not row.env %}

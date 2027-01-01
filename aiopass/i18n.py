@@ -19,6 +19,13 @@ DEFAULT = "en"
 _LOCALE_RE = re.compile(r"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$")
 
 
+def N_(message: str) -> str:
+    """Extraction-only marker for strings passed to Pages.error as
+    keyword arguments — babel extracts the call, translation happens at
+    render time. Identity, like every gettext tooling's N_."""
+    return message
+
+
 def available_locales(directory: Path = LOCALES_DIR) -> list[str]:
     """Locale codes with a compiled catalog; "en" is always offered."""
     found = sorted(

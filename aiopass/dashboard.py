@@ -43,18 +43,25 @@ class Dashboard:
     ) -> str:
         """The profile name to resolve this user against.
 
-        The persisted mapping wins. Without one, the user's own name is
-        tried case-insensitively against the profile names of the user's
+        The persisted mapping wins. Without one and with automatch on
+        (PROFILE_AUTO_MATCH, the default), the user's own name is tried
+        case-insensitively against the profile names of the user's
         configuration (unmapped users always start on the default one): a
         match is persisted (automatch, audited); a miss is remembered in
-        the unmatched table instead of being re-derived from the audit log.
-        With persist=False (an operator viewing another configuration) the
-        match is returned but nothing is written or audited.
+        the unmatched table instead of being re-derived from the audit
+        log. With automatch off, only explicit mappings resolve; the
+        operator maps everyone from the Profiles tab. With persist=False
+        (an operator viewing another configuration) the match is returned
+        but nothing is written or audited.
         """
         mapping = self._mapping
         mapped = mapping.get(identity.user)
         if mapped is not None:
             return mapped
+        if not self._settings.auto_match:
+            if persist and not is_operator(identity, self._settings):
+                mapping.record_unmatched(identity.user, identity.ip)
+            return identity.user
         match = next(
             (
                 p.name
@@ -108,7 +115,13 @@ class Dashboard:
             wanted = self.resolve_mapping(
                 identity, snapshot, config_name, persist=not viewing_override
             )
-            profile = find_profile(snapshot.profiles, wanted)
+            # With automatch off, only explicit mappings resolve — the
+            # returned wanted string is display text, never a match.
+            profile = (
+                find_profile(snapshot.profiles, wanted)
+                if (mapped is not None or self._settings.auto_match)
+                else None
+            )
             devices_visible = profile is not None or is_owner
             # The operator's profile may be anything; the owner profile's
             # own name (if it has one) is shown in the target dropdowns.

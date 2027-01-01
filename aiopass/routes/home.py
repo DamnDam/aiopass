@@ -19,7 +19,14 @@ from ..flash import (
     redirect_with_flash,
 )
 from ..ratelimit import SlidingWindowLimiter
-from ..routes import config_switch, view_override
+from ..routes import (
+    ERROR_OPEN_HOME_AGAIN,
+    ERROR_SESSION_EXPIRED,
+    ERROR_UNREACHABLE,
+    ERROR_UNREACHABLE_MESSAGE,
+    config_switch,
+    view_override,
+)
 from ..upstream import (
     OWNER_SENTINEL,
     UpstreamError,
@@ -81,18 +88,20 @@ def build(ctx) -> APIRouter:
         data = await ctx.dashboard.data(
             identity, config_override=view_override(ctx, request, identity)
         )
+        if data["is_owner"]:
+            data["config_switch"] = config_switch(ctx, data["config_name"])
         if data["profile_error"]:
             return pages.error(
                 request,
                 status=503,
-                title="AIOStreams unreachable",
-                message="The configuration list couldn't load. Try again in a moment.",
+                title=ERROR_UNREACHABLE,
+                message=ERROR_UNREACHABLE_MESSAGE,
                 severity="warning",
+                config_switch=data.get("config_switch"),
+                is_owner=data["is_owner"],
             )
         if operator_only and not data["is_owner"]:
             return pages.forbidden(request)
-        if data["is_owner"]:
-            data["config_switch"] = config_switch(ctx, data["config_name"])
         return pages.render(request, template, user=identity.user, **data)
 
     @router.get("/devices", response_class=HTMLResponse)
@@ -161,8 +170,8 @@ def build(ctx) -> APIRouter:
             return pages.error(
                 request,
                 status=403,
-                title="Session expired",
-                message="Open the home page and submit the form again.",
+                title=ERROR_SESSION_EXPIRED,
+                message=ERROR_OPEN_HOME_AGAIN,
                 severity="warning",
             )
 
