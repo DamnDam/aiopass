@@ -45,13 +45,11 @@ jobs:
     # Self-repository form: resolves to this repository at the exact
     # commit running (no checkout, no pin needed).
     uses: $/.github/workflows/build.yml
-    # GITHUB_TOKEN flows into the called workflow automatically.
 
   # The PR's headline check: green only once lint, tests and the image
   # build have all passed — branch protection points here.
   pr-check:
-    # Quoted: an unquoted # after a space would start a YAML comment.
-    name: "build #${{ github.event.pull_request.number }}"
+    name: pr-check
     needs: [lint, build]
     runs-on: ubuntu-latest
     steps:

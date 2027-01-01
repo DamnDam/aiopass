@@ -187,7 +187,6 @@ jobs:
     with:
       ref: ${{ github.event.pull_request.merge_commit_sha }}
       version: ${{ needs.tag.outputs.version }}
-    # GITHUB_TOKEN flows into the called workflow automatically.
 
   publish:
     name: publish the release
