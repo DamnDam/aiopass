@@ -1,11 +1,13 @@
-"""Persisted user→profile mapping, seeded from PROFILE_MAP.
+"""Persisted user→(profile, configuration) mapping, seeded from PROFILE_MAP.
 
 The env var only seeds the table: afterwards mappings live in SQLite at
 /data/mapping.db, edited through the Profiles tab, surviving restarts and
-env changes. A user logging in without a mapping is automatched by
-case-insensitive name against the AIOStreams profiles; when that fails the
-user lands in an `unmatched` table — the operator's to-do list — instead of
-being re-derived from the audit log.
+env changes. Each mapping also names the AIOStreams configuration its
+profile belongs to ('' = the env-defined default; named configurations are
+managed on the Operator tab). A user logging in without a mapping is
+automatched by case-insensitive name against the default configuration's
+profiles; when that fails the user lands in an `unmatched` table — the
+operator's to-do list — instead of being re-derived from the audit log.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ CREATE TABLE IF NOT EXISTS mappings (
     user TEXT PRIMARY KEY,
     profile TEXT NOT NULL,
     source TEXT NOT NULL,           -- seed | manual | auto
+    config TEXT NOT NULL DEFAULT '',  -- configuration name; '' = default
     updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS unmatched (
@@ -40,6 +43,13 @@ class MappingStore:
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
             self._db = sqlite3.connect(path, check_same_thread=False)
             self._db.executescript(_SCHEMA)
+            # Databases created before multi-config lack the column; ALTER is
+            # idempotent here because the check is per-open.
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(mappings)")}
+            if "config" not in columns:
+                self._db.execute(
+                    "ALTER TABLE mappings ADD COLUMN config TEXT NOT NULL DEFAULT ''"
+                )
             self._db.commit()
         except sqlite3.Error as exc:
             raise RuntimeError(f"mapping database at {path} is unusable: {exc}") from exc
@@ -52,6 +62,13 @@ class MappingStore:
         ).fetchone()
         return row[0] if row else None
 
+    def mapping_of(self, user: str) -> tuple[str, str] | None:
+        """(profile, configuration name) for a user; '' = default config."""
+        row = self._db.execute(
+            "SELECT profile, config FROM mappings WHERE user = ?", (user,)
+        ).fetchone()
+        return (row[0], row[1]) if row else None
+
     def source(self, user: str) -> str | None:
         """Where a mapping came from: seed | manual | auto (None: unmapped)."""
         row = self._db.execute(
@@ -62,6 +79,19 @@ class MappingStore:
     def all(self) -> dict[str, str]:
         rows = self._db.execute("SELECT user, profile FROM mappings").fetchall()
         return {user: profile for user, profile in rows}
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        """(user, profile, configuration name) triples, any order."""
+        return self._db.execute(
+            "SELECT user, profile, config FROM mappings"
+        ).fetchall()
+
+    def config_in_use(self, name: str) -> bool:
+        """True when any mapping points at this configuration."""
+        row = self._db.execute(
+            "SELECT 1 FROM mappings WHERE config = ? LIMIT 1", (name,)
+        ).fetchone()
+        return row is not None
 
     def unmatched(self) -> list[dict]:
         """Users that signed in without a resolvable mapping, newest first."""
@@ -74,12 +104,14 @@ class MappingStore:
         ]
 
     # -- writes -----------------------------------------------------------
-    def set(self, user: str, profile: str, source: str) -> None:
+    def set(self, user: str, profile: str, source: str, config: str = "") -> None:
         self._db.execute(
-            "INSERT INTO mappings (user, profile, source, updated_at) VALUES (?, ?, ?, ?)"
+            "INSERT INTO mappings (user, profile, source, config, updated_at)"
+            " VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(user) DO UPDATE SET profile = excluded.profile,"
-            " source = excluded.source, updated_at = excluded.updated_at",
-            (user, profile, source, int(time.time())),
+            " source = excluded.source, config = excluded.config,"
+            " updated_at = excluded.updated_at",
+            (user, profile, source, config, int(time.time())),
         )
         self._db.commit()
 
@@ -107,13 +139,16 @@ class MappingStore:
 
     def seed(self, pairs: dict[str, str]) -> None:
         """Env pairs are authoritative over seeded rows only: a manual or
-        automatched mapping made in the UI survives a changed PROFILE_MAP."""
+        automatched mapping made in the UI survives a changed PROFILE_MAP.
+        Re-seeding updates the profile but keeps the row's configuration."""
         for user, profile in pairs.items():
             row = self._db.execute(
-                "SELECT profile, source FROM mappings WHERE user = ?", (user,)
+                "SELECT profile, source, config FROM mappings WHERE user = ?", (user,)
             ).fetchone()
-            if row is None or (row[1] == "seed" and row[0] != profile):
+            if row is None:
                 self.set(user, profile, "seed")
+            elif row[1] == "seed" and row[0] != profile:
+                self.set(user, profile, "seed", row[2])
 
     def close(self) -> None:
         self._db.close()

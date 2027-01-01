@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" data-bs-theme="dark">
+<html lang="{{ locale }}" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}AIOPass{% endblock %}</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/static/theme.css?v={{ version }}">
+  <link rel="stylesheet" href="/static/theme.css?v={{ version }}-{{ build_sha }}">
 </head>
 <body>
 <div class="layout">
@@ -15,32 +15,53 @@
       <img src="/favicon.ico" alt="">
       <span>AIOPass</span>
     </a>
-    <div class="nav-group-label">AIOPass</div>
-    {% for item in nav_items %}
+    {% for group in nav_groups %}
+    <div class="nav-group-label">{{ group.label }}</div>
+    {% if group.label == "AIOPass" and config_switch %}
+    <select id="config-switcher" class="form-select form-select-sm mx-2 mb-1"
+            aria-label="{{ gettext('Viewed configuration') }}"
+            onchange="aiopassSetCookie('aiopass.view_config', this.value); location.reload()">
+      {% for c in config_switch.options %}
+      <option value="{{ c.key }}" {% if config_switch.current == c.key %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    {% for item in group.links %}
     <a class="nav-row {% if item.active %}active{% endif %}" href="{{ item.href }}">
       {{ item.icon | safe }}
       <span>{{ item.title }}</span>
     </a>
     {% endfor %}
+    {% endfor %}
     <div class="sidebar-footer">
       <span class="badge text-bg-secondary">{{ user }}</span>
-      {% if logout_url %}<a class="nav-row py-1 px-2" href="{{ logout_url }}">Sign out</a>{% endif %}
+      {% if logout_url %}<a class="nav-row py-1 px-2" href="{{ logout_url }}">{{ gettext("Sign out") }}</a>{% endif %}
     </div>
   </aside>
 
   <nav class="mobile-nav">
     <span class="brand me-2 py-0"><img src="/favicon.ico" alt=""><span>AIOPass</span></span>
-    {% for item in nav_items %}
+    {% for group in nav_groups %}{% for item in group.links %}
     <a class="nav-row {% if item.active %}active{% endif %}" href="{{ item.href }}">{{ item.title }}</a>
-    {% endfor %}
-    <span class="badge text-bg-secondary ms-auto">{{ user }}</span>
+    {% endfor %}{% endfor %}
+    {% if config_switch %}
+    <select class="form-select form-select-sm flex-shrink-0 config-switcher"
+            aria-label="{{ gettext('Viewed configuration') }}"
+            onchange="aiopassSetCookie('aiopass.view_config', this.value); location.reload()">
+      {% for c in config_switch.options %}
+      <option value="{{ c.key }}" {% if config_switch.current == c.key %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <span class="badge text-bg-secondary ms-auto flex-shrink-0">{{ user }}</span>
+    {% if logout_url %}<a class="nav-row flex-shrink-0" href="{{ logout_url }}">{{ gettext("Sign out") }}</a>{% endif %}
   </nav>
 
   <main class="content">
     {% if flash %}
     <div class="alert alert-{{ flash.severity }} alert-dismissible" role="alert">
       {{ flash.text }}
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="{{ gettext('Close') }}"></button>
     </div>
     {% endif %}
     {% block content %}{% endblock %}
@@ -48,10 +69,25 @@
       <a href="https://github.com/DamnDam/aiopass" target="_blank" rel="noopener"
          class="link-secondary link-underline-opacity-0">AIOPass</a>
       {{ version }} · build {{ build_sha }}{% if build_date %} · {{ build_date }}{% endif %}
+      {% if lang_switch %}
+      <select class="form-select form-select-sm d-inline-block w-auto ms-3 text-body-secondary"
+              aria-label="{{ gettext('UI language') }}"
+              onchange="aiopassSetCookie('aiopass.ui_lang', this.value); location.reload()">
+        {% for code in lang_switch.options %}
+        <option value="{{ code }}" {% if lang_switch.current == code %}selected{% endif %}>{{ code }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
     </footer>
   </main>
 </div>
 <script>
+  // The pickers set their cookies client-side; Secure on https, like the
+  // cookies the server sets.
+  function aiopassSetCookie(name, value) {
+    const secure = location.protocol === "https:" ? "; secure" : "";
+    document.cookie = name + "=" + encodeURIComponent(value) + "; path=/; samesite=lax" + secure;
+  }
   // Flash banners close without Bootstrap JS.
   document.addEventListener("click", (event) => {
     const button = event.target.closest('[data-bs-dismiss="alert"]');

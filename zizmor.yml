@@ -1,0 +1,12 @@
+# zizmor configuration — https://docs.zizmor.sh/configuration/
+#
+# Policy: every `uses:` must be commit-SHA-pinned with a `# vX.Y.Z` comment
+# that Dependabot keeps current, so the blanket hash-pin policy below is
+# spelled out to make any future exception a conscious change. One-off
+# findings are ignored inline at the finding itself (# zizmor: ignore[...]),
+# never here; no audit is disabled.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

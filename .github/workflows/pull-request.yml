@@ -1,0 +1,57 @@
+name: Pull request
+# Lint and audit the tree, then build the PR's image (:pr-N tag through
+# Build). Master merges get built here too — there are no push triggers.
+
+on:
+  pull_request:
+
+# The Actions UI run list: the PR number.
+run-name: "Pull request: #${{ github.event.pull_request.number }}"
+
+# One build per PR: a new push cancels the stale one.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      # PR code runs here: no cache writes that publishing runs could restore.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Lint
+        run: uv run ruff check aiopass
+
+      - name: Audit workflows and dependabot (zizmor)
+        run: uv run zizmor --color never --no-progress .
+
+  build:
+    name: test & build
+    needs: lint
+    permissions:
+      contents: read
+      packages: write  # the called workflow's image job pushes :pr-N to ghcr
+    # Self-repository form: resolves to this repository at the exact
+    # commit running (no checkout, no pin needed).
+    uses: $/.github/workflows/build.yml
+
+  # The PR's headline check: green only once lint, tests and the image
+  # build have all passed — branch protection points here.
+  pr-check:
+    name: pr-check
+    needs: [lint, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All green
+        run: echo "lint, tests and the :pr image build all passed"

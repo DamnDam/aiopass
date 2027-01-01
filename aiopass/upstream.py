@@ -101,9 +101,12 @@ class SessionEntry:
 def find_profile(profiles: list[Profile], wanted: str) -> Profile | None:
     """Match by name (case-insensitive), then by id.
 
-    The owner (id '') never matches — it is not a user-facing profile;
-    only an operator's explicit target lookup may reach it.
+    The owner (id '') is the configuration's default profile: mappings
+    may target it explicitly with the OWNER_SENTINEL ("@default"), but a
+    name lookup never lands on it by accident.
     """
+    if wanted == OWNER_SENTINEL:
+        return next((p for p in profiles if p.id == OWNER_ID), None)
     needle = wanted.casefold()
     for profile in profiles:
         if profile.id != OWNER_ID and profile.name.casefold() == needle:

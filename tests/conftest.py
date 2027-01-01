@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from aiopass.config import Settings
+from aiopass.config_store import ConfigStore
 from aiopass.main import create_app
 from aiopass.upstream import AIOStreamsClient
 
@@ -124,6 +125,8 @@ class UpstreamStub:
         down: bool = False,
         status_base_url: str | None = "https://aio.example.com",
         status_version: str = "2.42.0",
+        profiles: list[dict[str, Any]] | None = None,
+        uuid: str = "018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b",
     ):
         self.calls: list[dict[str, Any]] = []
         self.user_status = user_status
@@ -131,6 +134,8 @@ class UpstreamStub:
         self.status_base_url = status_base_url
         self.status_version = status_version
         self.api_keys = [dict(KEY)] if api_keys is None else api_keys
+        self.profiles = profiles if profiles is not None else PROFILES
+        self.uuid = uuid
         self.approve_by_code: dict[str, tuple[int, dict[str, Any]]] = {
             "111111": APPROVED,
             "222222": UNKNOWN_CODE,
@@ -151,6 +156,7 @@ class UpstreamStub:
         call = {
             "method": request.method,
             "path": request.url.path,
+            "url": str(request.url),
             "auth": request.headers.get("authorization"),
             "token": request.headers.get("x-mediabrowser-token"),
             "raw": request.url.params.get("raw"),
@@ -182,8 +188,8 @@ class UpstreamStub:
                     "data": {
                         "encryptedPassword": "enc-t0ken",
                         "userData": {
-                            "uuid": "018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b",
-                            "profiles": [dict(p) for p in PROFILES],
+                            "uuid": self.uuid,
+                            "profiles": [dict(p) for p in self.profiles],
                             "jellyfin": {"apiKeys": [dict(k) for k in self.api_keys]},
                         },
                     },
@@ -252,8 +258,13 @@ def make_app():
         *,
         audit_path: str | None = None,
         mapping_path: str | None = None,
+        configs_path: str | None = None,
+        named_configs: dict[str, tuple[str, str, UpstreamStub]] | None = None,
         **stub_kwargs,
     ) -> tuple[Any, UpstreamStub]:
+        """named_configs: {name: (url, credential, stub)} — pre-stored named
+        configurations; the factory routes clients by credential so a stub
+        can serve a second configuration."""
         from aiopass.audit import AuditLog
         from aiopass.mapping import MappingStore
 
@@ -269,7 +280,27 @@ def make_app():
         )
         audit = AuditLog(audit_path) if audit_path else AuditLog(None)
         mapping = MappingStore(mapping_path or ":memory:", seed=settings.profile_map)
-        return create_app(settings, upstream=upstream, audit=audit, mapping=mapping), stub
+        configs = ConfigStore(configs_path or ":memory:")
+        named = named_configs or {}
+        for name, (url, credential, config_stub) in named.items():
+            configs.add(name, url, credential)
+
+        def factory(url: str, credential: str) -> AIOStreamsClient:
+            for _url, named_credential, config_stub in named.values():
+                if credential == named_credential:
+                    return AIOStreamsClient(
+                        url, credential, settings.upstream_timeout,
+                        transport=httpx.MockTransport(config_stub.handler),
+                    )
+            return AIOStreamsClient(
+                url, credential, settings.upstream_timeout, transport=transport
+            )
+
+        app = create_app(
+            settings, upstream=upstream, audit=audit, mapping=mapping,
+            configs=configs, client_factory=factory,
+        )
+        return app, stub
 
     return _make
 

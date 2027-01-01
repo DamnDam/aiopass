@@ -11,8 +11,29 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
 - **Home** — the profile the visitor's devices will get (unmapped users get a warning), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app**, and the Jellyfin-compatible alternatives.
 - **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile.
 - **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. The code is never recorded.
-- **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
-- **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note), status, and logs.
+- **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown, pick each user's configuration). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
+- **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note, per configuration), the **Configurations** card (named AIOStreams instances users can be mapped to), status, and logs.
+
+## Multiple AIOStreams configurations
+
+The env-defined instance (`AIO_URL` + `AIO_CREDENTIAL`) is always the
+**default** configuration. On the Operator tab's **Configurations** card the
+operator can add more, each with a name, its own URL (blank: the default
+instance's) and its own `uuid:password` — the credential is validated
+against the instance before it is stored and never shown again. On the
+Profiles tab every user mapping also names a configuration, so a user's
+landing page, device sessions and Quick Connect approvals all happen
+against *their* instance/profile. Configurations still in use by a mapping
+can't be removed until their users are remapped. Named configurations live
+in `/data/configs.db` on the same volume.
+
+Operators get a "Viewing configuration" dropdown in the sidebar
+(Home/Devices/Activity/Operator; the choice persists in a cookie): view-only —
+the cards follow it, each user's stored mapping and pages stay on their own
+configuration. An approval submitted while another configuration is viewed
+targets that configuration (its profiles fill the target dropdown); otherwise
+the operator's own mapping decides. In the sidebar the operator pages are
+grouped under their own **Admin** section.
 
 ## How it works
 
@@ -128,12 +149,14 @@ start without it.
 | `REMOTE_USER_HEADER` | no | Forward-auth user header(s) to read, comma-separated, first present wins. Default `Remote-User` |
 | `REMOTE_GROUPS_HEADER` | no | Forward-auth groups header(s). Default `Remote-Groups` (space- or comma-separated values both parse) |
 | `PROFILE_MAP` | no | Seeds the persisted `user=profile-name` mapping in `/data/mapping.db` (edit it in the Profiles tab afterwards; a first login matching a profile name maps itself) |
+| `PROFILE_AUTO_MATCH` | no | Default `on`: a first login whose username matches a profile name (any letter case) maps itself automatically. `off` disables that — the operator maps every user from the Profiles tab |
 | `LOGOUT_URL` | no | Renders a "Sign out" link in the sidebar pointing at your auth server's logout endpoint, e.g. `https://sso.example.com/logout?rd=https%3A%2F%2Fquickconnect.example.com`. Note the logout ends the auth session everywhere, not just on this page |
 | `PUBLIC_URL` | no | Overrides the server address shown on the Home page. By default it's resolved from AIOStreams' own `BASE_URL` (public status endpoint); the last resort is the configured `AIO_URL` |
 | `RATE_LIMIT_USER_PER_MINUTE` | no | Per user, default 5 |
 | `RATE_LIMIT_IP_PER_MINUTE` | no | Per client IP, default 30 |
 | `UPSTREAM_TIMEOUT_SECONDS` | no | Default 30 |
 | `SECRET_KEY` | no | Stabilises CSRF tokens across restarts; random per boot otherwise |
+| `AIOPASS_UI_LANG` | no | UI language: `auto` (default, follows each browser's Accept-Language) or a locale code, e.g. `fr` |
 
 ## Security posture
 
@@ -156,3 +179,27 @@ uv run uvicorn aiopass.app:app --port 8080
 ```
 
 `compose.dev.yaml` builds the image from source for container-level testing.
+
+## UI languages
+
+The interface is translated with gettext. English is the source language;
+French ships in `aiopass/locales/fr`. Pick a fixed language with
+`AIOPASS_UI_LANG=fr`, or keep `auto` so every browser gets its own
+language (falling back to English).
+
+To add a language: extract the strings and start a new catalog from the
+template (Babel is in the dev dependencies):
+
+```sh
+uv run pybabel extract -F babel.cfg --project=aiopass -o aiopass/locales/messages.pot .
+uv run pybabel init -D messages -i aiopass/locales/messages.pot -d aiopass/locales -l de
+# fill aiopass/locales/de/LC_MESSAGES/messages.po
+uv run pybabel compile -D messages -d aiopass/locales
+```
+
+After UI changes, re-extract (`pybabel extract` + `pybabel update -D
+messages -i aiopass/locales/messages.pot -d aiopass/locales`). The compiled
+`.mo` files are not committed — they are build artifacts: the Docker build
+compiles them from the committed `.po` files in a build stage, and running
+the tests needs one
+`uv run pybabel compile -D messages -d aiopass/locales` first.

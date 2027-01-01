@@ -1,9 +1,13 @@
 version: 2
+# Delay updates by a week so fresh releases soak before automation opens
+# PRs (zizmor's dependabot-cooldown wants >= 7).
 updates:
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       python-dependencies:
         patterns:
@@ -12,6 +16,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns:

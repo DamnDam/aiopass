@@ -2,11 +2,11 @@
 {% if audit_events %}
 <div class="card">
   <div class="card-body">
-    <h1 class="h5 card-title mb-2">Recent activity</h1>
-    <p class="text-body-secondary small mb-2">{% if is_owner %}Every approval attempt on this configuration.{% else %}Your approval attempts.{% endif %}</p>
+    <h1 class="h5 card-title mb-2">{{ gettext("Recent activity") }}</h1>
+    <p class="text-body-secondary small mb-2">{% if is_owner %}{{ gettext("Every approval attempt on this configuration.") }}{% else %}{{ gettext("Your approval attempts.") }}{% endif %}</p>
     <div class="table-responsive">
     <table class="table table-sm align-middle mb-0">
-      <thead><tr><th>When</th><th>User</th><th>Profile</th><th>Device</th><th>Result</th>{% if is_owner %}<th>IP</th>{% endif %}</tr></thead>
+      <thead><tr><th>{{ gettext("When") }}</th><th>{{ gettext("User") }}</th><th>{{ gettext("Profile") }}</th><th>{{ gettext("Device") }}</th><th>{{ gettext("Result") }}</th>{% if is_owner %}<th>{{ gettext("IP") }}</th>{% endif %}</tr></thead>
       <tbody>
       {% for e in audit_events %}
       <tr>
@@ -27,6 +27,8 @@
           "mapping-added": "primary",
           "mapping-removed": "primary",
           "auto-matched": "primary",
+          "config-added": "primary",
+          "config-removed": "primary",
           "unmatched-removed": "secondary",
         }.get(e.result, "secondary") %}
         <td><span class="badge text-bg-{{ badge }}">{{ e.result }}</span></td>

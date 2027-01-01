@@ -1,3 +1,3 @@
 """aiopass: a forward-auth-gated Quick Connect approval bridge for AIOStreams."""
 
-__version__ = "0.3.3"
+__version__ = "0.4.0"

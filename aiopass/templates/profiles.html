@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}AIOPass — Profiles{% endblock %}
+{% block title %}AIOPass — {{ gettext("Profiles") }}{% endblock %}
 {% block content %}
 <div id="live-cards">
   {% include "partials/profiles_tab.html" %}
@@ -7,21 +7,67 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  // "Create a new profile…" opens the configure app's profiles page in a new
-  // tab instead of submitting a mapping; a picked profile maps instantly in
-  // the missing-mappings card (the add row submits via its Add button).
+  // Per-configuration profile lists and configure links, rendered by the
+  // server for every known configuration ('' = the default).
+  const PROFILE_OPTIONS = {{ profile_options | tojson }};
+  const CONFIGURE_URLS = {{ configure_urls | tojson }};
+  const OWNER_NAMES = {{ owner_names | tojson }};
+
+  // Rebuild a profile dropdown for a configuration; keeps the current or a
+  // requested selection when it still exists.
+  function fillProfileOptions(select, configName, keep) {
+    if (!select) return;
+    const wanted = keep ?? select.value;
+    select.innerHTML = "";
+    const placeholder = new Option({{ gettext("Profile…") | tojson }}, "");
+    placeholder.selected = true;
+    select.append(placeholder);
+    const owner = OWNER_NAMES[configName] ?? "";
+    select.append(new Option(
+      owner ? owner + " (default)" : {{ gettext("Default profile") | tojson }},
+      "@default"));
+    for (const name of PROFILE_OPTIONS[configName] ?? []) {
+      select.append(new Option(name, name));
+    }
+    select.append(new Option({{ gettext("Create a new profile…") | tojson }}, "__create__"));
+    if (wanted && wanted !== "__create__"
+        && [...select.options].some((o) => o.value === wanted)) {
+      select.value = wanted;
+    }
+  }
+
+  // "Create a new profile…" opens the configure app's profiles page (of the
+  // selected configuration) in a new tab instead of submitting; a picked
+  // profile maps instantly (the add row submits via its Add button, a
+  // missing-mappings row on its profile pick).
   document.addEventListener("change", (event) => {
     const select = event.target;
     if (select.tagName !== "SELECT") return;
+    if (select.id === "add-config-select") {
+      fillProfileOptions(document.getElementById("add-profile-select"), select.value);
+      return;
+    }
+    if (select.classList.contains("config-pick")) {
+      fillProfileOptions(
+        select.closest("form")?.querySelector(".map-select"), select.value);
+      return;
+    }
     if (select.value === "__create__") {
       select.value = "";
-      window.open({{ configure_url | tojson }} + "/?page=profiles", "_blank", "noopener");
+      // The add row's selects sit outside its form (form= attributes), so
+      // only the missing-mapping rows have one to query — take the add
+      // row's config select directly otherwise.
+      const config = (select.closest("form")?.querySelector(".config-pick")
+        ?? document.getElementById("add-config-select"))?.value ?? "";
+      window.open((CONFIGURE_URLS[config] ?? {{ configure_url | tojson }})
+        + "/?page=profiles", "_blank", "noopener");
       return;
     }
     if (select.classList.contains("map-select") && select.value) {
       select.form?.submit();
     }
   });
+
   // Live cards: refresh every 30s and on focus — but never while the
   // operator is mid-edit (typing a user, holding a dropdown open), and
   // never losing what he already typed.
@@ -34,14 +80,19 @@
       const response = await fetch("/partials/profiles_tab", { headers: { Accept: "text/html" } });
       if (!response.ok) return;  // upstream hiccup: keep the current cards
       const previousUser = document.getElementById("add-user-input")?.value ?? "";
+      const previousConfig = document.getElementById("add-config-select")?.value ?? "";
       const previousProfile = document.getElementById("add-profile-select")?.value ?? "";
       document.getElementById("live-cards").innerHTML = await response.text();
       const user = document.getElementById("add-user-input");
-      const select = document.getElementById("add-profile-select");
+      const configSelect = document.getElementById("add-config-select");
       if (user) user.value = previousUser;
-      if (select && [...select.options].some((o) => o.value === previousProfile)) {
-        select.value = previousProfile;
+      if (configSelect
+          && [...configSelect.options].some((o) => o.value === previousConfig)) {
+        configSelect.value = previousConfig;
       }
+      fillProfileOptions(
+        document.getElementById("add-profile-select"),
+        configSelect?.value ?? "", previousProfile);
     } catch {}
   }
   setInterval(refreshCards, 30000);

@@ -1,0 +1,72 @@
+{# Operator: named AIOStreams configurations. The env-defined instance
+   (AIO_URL + AIO_CREDENTIAL) is always the default and is not editable
+   here; users are pointed at a configuration on the Profiles tab.
+   Credentials are never shown. #}
+<div class="row gx-4 mt-4">
+  <div class="col-12">
+    <div class="card">
+      <div class="card-body">
+        <h1 class="h5 card-title mb-2">{{ gettext("Configurations") }}</h1>
+        <p class="text-body-secondary small mb-2">{% trans %}Named AIOStreams instances the mappings above can point at.{% endtrans %}</p>
+        <table class="table table-sm align-middle mb-2">
+          <thead><tr><th>{{ gettext("Name") }}</th><th>{{ gettext("URL") }}</th><th>{{ gettext("Profiles") }}</th><th>{{ gettext("Status") }}</th><th class="w-auto"></th></tr></thead>
+          <tbody>
+          {% for row in config_rows %}
+          <tr>
+            <td>
+              {% if row.configure_url %}
+              <a href="{{ row.configure_url }}" target="_blank" rel="noopener">{{ row.name }}</a>
+              {% else %}{{ row.name }}{% endif %}
+              {% if row.env %} <span class="badge text-bg-secondary">{{ gettext("env") }}</span>{% endif %}
+            </td>
+            <td class="text-break">{{ row.url }}</td>
+            <td>{% if row.snapshot %}{{ row.profiles }}{% else %}—{% endif %}</td>
+            <td>
+              {% if row.status == 'ok' %}
+              <span class="badge text-bg-success">{{ gettext("up") }}</span>
+              {% elif row.status == 'rejected' %}
+              <span class="badge text-bg-danger">{{ gettext("rejected") }}</span>
+              {% else %}
+              <span class="badge text-bg-warning">{{ gettext("unreachable") }}</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if not row.env %}
+              <form method="post" action="/configs/remove" class="d-inline">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="name" value="{{ row.name }}">
+                <button class="btn btn-outline-danger btn-sm" type="submit"
+                        title="{{ gettext('Remove') }} {{ row.name }}"
+                        aria-label="{{ gettext('Remove configuration') }} {{ row.name }}">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 6"/></svg>
+                </button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <form method="post" action="/configs/add" class="row g-2 align-items-end">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="col-sm-3">
+            <input class="form-control form-control-sm" type="text" name="name"
+                   placeholder="{{ gettext('name') }}" aria-label="{{ gettext('Configuration name') }}" required>
+          </div>
+          <div class="col-sm-4">
+            <input class="form-control form-control-sm" type="url" name="url"
+                   placeholder="{{ gettext('URL — blank uses the default instance’s') }}"
+                   aria-label="{{ gettext('AIOStreams URL') }}">
+          </div>
+          <div class="col-sm-3">
+            <input class="form-control form-control-sm" type="text" name="credential"
+                   placeholder="uuid:password" aria-label="{{ gettext('uuid:password credential') }}" required>
+          </div>
+          <div class="col-sm-2">
+            <button class="btn btn-primary btn-sm w-100" type="submit">{{ gettext("Add") }}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}AIOPass — too many attempts{% endblock %}
+{% block title %}AIOPass — {{ gettext("too many attempts") }}{% endblock %}
 {% block content %}
 <div class="alert alert-warning mb-0">
-  <p class="mb-1"><strong>Too many attempts.</strong></p>
-  <p class="mb-0 text-body-secondary">Wait a minute before trying again.</p>
+  <p class="mb-1"><strong>{{ gettext("Too many attempts.") }}</strong></p>
+  <p class="mb-0 text-body-secondary">{{ gettext("Wait a minute before trying again.") }}</p>
 </div>
 {% endblock %}

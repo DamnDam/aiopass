@@ -5,13 +5,12 @@
 {% if is_owner and missing_users %}
 <div class="card border-warning">
   <div class="card-body">
-    <h1 class="h5 card-title mb-1">Missing profile mappings</h1>
-    <p class="text-body-secondary small mb-2">
-      Users who opened AIOPass without a mapping. Pick a profile to map them
-      — the table above and this card reload with the mapping in place.
-    </p>
+    <h1 class="h5 card-title mb-1">{{ gettext("Missing profile mappings") }}</h1>
+    <p class="text-body-secondary small mb-2">{% trans %}Users who opened AIOPass without a mapping. Pick a configuration and a
+      profile to map them — the table above and this card reload with the
+      mapping in place.{% endtrans %}</p>
     <table class="table table-sm align-middle mb-0">
-      <thead><tr><th>User</th><th>Last seen</th><th>IP</th><th class="w-auto">Map to</th></tr></thead>
+      <thead><tr><th>{{ gettext("User") }}</th><th>{{ gettext("Last seen") }}</th><th>{{ gettext("IP") }}</th><th class="w-auto">{{ gettext("Map to") }}</th></tr></thead>
       <tbody>
       {% for m in missing_users %}
       <tr>
@@ -19,14 +18,21 @@
         <td>{{ m.when }}</td>
         <td>{{ m.ip }}</td>
         <td>
-          <form method="post" action="/profiles/add">
+          <form method="post" action="/profiles/add" class="d-flex gap-2">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="user" value="{{ m.user }}">
+            <select class="form-select form-select-sm config-pick" name="config"
+                    aria-label="{{ gettext('Configuration for') }} {{ m.user }}">
+              <option value="" selected>{{ gettext("Default") }}</option>
+              {% for c in named_configs %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}
+            </select>
             <select class="form-select form-select-sm map-select" name="profile"
-                    aria-label="Map {{ m.user }}">
-              <option value="" selected>Map…</option>
-              {% for name in profile_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
-              <option value="__create__">Create a new profile…</option>
+                    aria-label="{{ gettext('Map') }} {{ m.user }}">
+              <option value="" selected>{{ gettext("Map…") }}</option>
+              {% set default_name = owner_names.get("") %}
+              <option value="@default">{% if default_name %}{{ default_name }} (default){% else %}{{ gettext("Default profile") }}{% endif %}</option>
+              {% for name in profile_options[""] or [] %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+              <option value="__create__">{{ gettext("Create a new profile…") }}</option>
             </select>
           </form>
         </td>
@@ -34,6 +40,12 @@
       {% endfor %}
       </tbody>
     </table>
+    {% if missing_more %}
+    <p class="text-body-secondary small mb-0 mt-2">
+      {%- set n = missing_more -%}
+      {{ ngettext("%(n)s more user not shown.", "%(n)s more users not shown.", n) % {"n": n} }}
+    </p>
+    {% endif %}
   </div>
 </div>
 {% endif %}

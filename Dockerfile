@@ -1,3 +1,14 @@
+# Translations: the committed .po files compile to .mo in a throwaway
+# stage. The .mo is a build artifact — never committed, and the runtime
+# image needs no Babel.
+FROM python:3.14-slim AS catalog
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+WORKDIR /build
+COPY aiopass/locales ./locales
+# Pinned to the version the lock file resolves, so every build ships the
+# same compiled catalogs.
+RUN uvx --from "babel==2.19.0" pybabel compile -D messages -d locales
+
 FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,8 +18,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Pinned uv, matching the lock file's resolver era.
-COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
+# Unpinned uv: `--frozen` against the committed lock file is the
+# reproducibility contract, not the uv build.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
 # Locked, exact install; lock file changes are the only cache-busting input.
 COPY pyproject.toml uv.lock ./
@@ -21,6 +33,8 @@ ENV AIOPASS_BUILD_SHA=${GIT_SHA} \
     AIOPASS_BUILD_DATE=${GIT_DATE}
 
 COPY aiopass/ ./aiopass/
+# Compiled catalogs enter the image here (fresh from the catalog stage).
+COPY --from=catalog /build/locales ./aiopass/locales/
 
 # /data holds the audit trail when a volume or tmpfs is mounted on it.
 RUN mkdir /data && chown 65532:65532 /data
