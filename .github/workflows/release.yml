@@ -11,11 +11,11 @@ name: Release
 
 on:
   pull_request:
-    types: [labeled, unlabeled, closed]
+    types: [labeled, unlabeled, synchronize, closed]
 
 # The Actions UI run list: the PR number (the released version only becomes
 # known after the tag job runs).
-run-name: "Release: ${{ github.event.pull_request.number || github.ref_name }}"
+run-name: "Release: #${{ github.event.pull_request.number }}"
 
 permissions:
   contents: read
@@ -26,21 +26,26 @@ permissions:
 jobs:
   check:
     name: check release version
-    # Runs on unlabelled too: the same check name then records a fresh pass,
-    # clearing a failed run a removed label leaves behind on the PR.
+    # Labeled: the switch. Unlabelled: the same check name records a fresh
+    # pass, clearing a failed run the removed label leaves on the PR.
+    # Synchronize: a later commit may change pyproject's version — the
+    # labeled PR's check must keep up (no event label there, so the PR's
+    # current labels are consulted).
     if: >-
-      (github.event.action == 'labeled' || github.event.action == 'unlabeled')
-      && github.event.label.name == 'release'
+      (github.event.action == 'labeled' && github.event.label.name == 'release')
+      || (github.event.action == 'unlabeled' && github.event.label.name == 'release')
+      || (github.event.action == 'synchronize'
+          && contains(github.event.pull_request.labels.*.name, 'release'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        if: github.event.action == 'labeled'
+        if: github.event.action != 'unlabeled'
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Version must be bumped past the latest release
-        if: github.event.action == 'labeled'
+        if: github.event.action != 'unlabeled'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

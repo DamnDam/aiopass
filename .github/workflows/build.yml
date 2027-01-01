@@ -58,7 +58,7 @@ jobs:
         run: uv run pytest -q
 
   image:
-    name: build ${{ inputs.version && format('v{0}', inputs.version) || github.event.pull_request.number || github.ref_name }}
+    name: build ${{ inputs.version && format('v{0}', inputs.version) || format('#{0}', github.event.pull_request.number) || github.ref_name }}
     needs: test
     runs-on: ubuntu-latest
     permissions:
