@@ -1,8 +1,7 @@
 name: Build
 # Reusable build: tests first, then the image. Called by Pull request
 # (branch image) and Release (semver image); workflow_dispatch for manual
-# runs. There are no push triggers — master and tags are built through
-# PRs and the Release flow.
+# runs.
 
 on:
   workflow_call:
@@ -59,7 +58,7 @@ jobs:
         run: uv run pytest -q
 
   image:
-    name: image
+    name: build ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
     needs: test
     runs-on: ubuntu-latest
     permissions:
