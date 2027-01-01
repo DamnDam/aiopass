@@ -105,8 +105,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-               -f "ref=refs/tags/v$VERSION" -f "sha=$MERGE_SHA" >/dev/null
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/v$VERSION" -f "sha=$MERGE_SHA" >/dev/null
 
   image:
     name: build and push the release image
@@ -114,9 +115,12 @@ jobs:
     permissions:
       contents: read
       packages: write  # the called workflow's image job pushes to ghcr
-    # Self-repository syntax ($/...): resolved like a pin, not from the
-    # runner's workspace state.
-    uses: $/.github/workflows/build.yml
+    # Workspace-relative call, not the newer $/ form: a job-level reusable
+    # workflow reference is resolved from the event's commit, not from
+    # runner workspace state (the hazard zizmor's self-repository audit
+    # targets), and $/ startup-fails this repository's Actions as of
+    # 2027-01-01.
+    uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
     with:
       ref: ${{ github.event.pull_request.merge_commit_sha }}
       version: ${{ needs.tag.outputs.version }}
