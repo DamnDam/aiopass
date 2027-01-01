@@ -50,7 +50,8 @@ jobs:
   # The PR's headline check: green only once lint, tests and the image
   # build have all passed — branch protection points here.
   pr-check:
-    name: build #${{ github.event.pull_request.number }}
+    # Quoted: an unquoted # after a space would start a YAML comment.
+    name: "build #${{ github.event.pull_request.number }}"
     needs: [lint, build]
     runs-on: ubuntu-latest
     steps:
