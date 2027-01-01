@@ -190,11 +190,23 @@ jobs:
       contents: write  # the release
       pull-requests: write  # the sticky release-check comment
     steps:
+      # GH_REPO: this job has no checkout, and gh resolves the repository
+      # from the local git otherwise.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.tag.outputs.version }}
         run: gh release create "v$VERSION" --title "v$VERSION" --generate-notes
+
+      - name: Sticky verdict (publish failed)
+        if: failure()
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
+        with:
+          header: release-check
+          number: ${{ github.event.pull_request.number }}
+          message: >-
+            ❌ The release could not be published — see the workflow run.
 
       - name: Sticky verdict (published)
         uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe  # v4.0.2
