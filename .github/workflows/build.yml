@@ -115,4 +115,8 @@ jobs:
             GIT_SHA=${{ github.sha }}
             GIT_DATE=${{ github.event.head_commit.timestamp }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Release calls run from a pull_request(closed) event: GitHub
+          # grants that call's token read-only cache access and the write
+          # attempt kills the build ("cache write denied"). PR and dispatch
+          # runs write normally.
+          cache-to: ${{ inputs.version == '' && 'type=gha,mode=max' || '' }}
