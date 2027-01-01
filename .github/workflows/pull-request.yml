@@ -28,8 +28,8 @@ jobs:
       - name: Audit workflows and dependabot (zizmor)
         run: uv run zizmor --color never --no-progress .
 
-  image:
-    name: image
+  build:
+    name: test & build
     needs: lint
     permissions:
       contents: read
