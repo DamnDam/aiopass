@@ -1,4 +1,4 @@
-name: image
+name: Test & Build
 
 on:
   push:
@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+# The Actions UI run list: the PR's head branch for pull requests, the
+# branch or tag name for pushes.
+run-name: "Test & Build: ${{ github.head_ref || github.ref_name }}"
 
 permissions:
   contents: read
@@ -15,15 +19,38 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  build-push:
+  test:
+    name: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+
+      - name: Lint
+        run: uv run ruff check aiopass
+
+      # The .mo catalogs are build artifacts, not committed: tests assert
+      # French strings, so compile before running.
+      - name: Compile translation catalogs
+        run: uv run pybabel compile -D messages -d aiopass/locales
+
+      - name: Test
+        run: uv run pytest -q
+
+  image:
+    name: image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -31,7 +58,7 @@ jobs:
 
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -44,7 +71,7 @@ jobs:
             type=sha
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           # Forked PRs get a read-only token: build them, but only
