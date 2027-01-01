@@ -20,7 +20,7 @@
     {% if group.label == "AIOPass" and config_switch %}
     <select id="config-switcher" class="form-select form-select-sm mx-2 mb-1"
             aria-label="{{ gettext('Viewed configuration') }}"
-            onchange="document.cookie = 'aiopass.view_config=' + encodeURIComponent(this.value) + '; path=/; samesite=lax'; location.reload()">
+            onchange="aiopassSetCookie('aiopass.view_config', this.value); location.reload()">
       {% for c in config_switch.options %}
       <option value="{{ c.key }}" {% if config_switch.current == c.key %}selected{% endif %}>{{ c.name }}</option>
       {% endfor %}
@@ -47,7 +47,7 @@
     {% if config_switch %}
     <select class="form-select form-select-sm flex-shrink-0 config-switcher"
             aria-label="{{ gettext('Viewed configuration') }}"
-            onchange="document.cookie = 'aiopass.view_config=' + encodeURIComponent(this.value) + '; path=/; samesite=lax'; location.reload()">
+            onchange="aiopassSetCookie('aiopass.view_config', this.value); location.reload()">
       {% for c in config_switch.options %}
       <option value="{{ c.key }}" {% if config_switch.current == c.key %}selected{% endif %}>{{ c.name }}</option>
       {% endfor %}
@@ -72,7 +72,7 @@
       {% if lang_switch %}
       <select class="form-select form-select-sm d-inline-block w-auto ms-3 text-body-secondary"
               aria-label="{{ gettext('UI language') }}"
-              onchange="document.cookie = 'aiopass.ui_lang=' + encodeURIComponent(this.value) + '; path=/; samesite=lax'; location.reload()">
+              onchange="aiopassSetCookie('aiopass.ui_lang', this.value); location.reload()">
         {% for code in lang_switch.options %}
         <option value="{{ code }}" {% if lang_switch.current == code %}selected{% endif %}>{{ code }}</option>
         {% endfor %}
@@ -82,6 +82,12 @@
   </main>
 </div>
 <script>
+  // The pickers set their cookies client-side; Secure on https, like the
+  // cookies the server sets.
+  function aiopassSetCookie(name, value) {
+    const secure = location.protocol === "https:" ? "; secure" : "";
+    document.cookie = name + "=" + encodeURIComponent(value) + "; path=/; samesite=lax" + secure;
+  }
   // Flash banners close without Bootstrap JS.
   document.addEventListener("click", (event) => {
     const button = event.target.closest('[data-bs-dismiss="alert"]');

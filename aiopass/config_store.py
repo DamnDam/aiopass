@@ -17,7 +17,7 @@ from pathlib import Path
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS configs (
-    name TEXT PRIMARY KEY,
+    name TEXT PRIMARY KEY COLLATE NOCASE,
     base_url TEXT NOT NULL,
     credential TEXT NOT NULL,   -- uuid:password; never rendered, never logged
     created_at INTEGER NOT NULL
@@ -44,9 +44,27 @@ class ConfigStore:
                 Path(path).parent.mkdir(parents=True, exist_ok=True)
             self._db = sqlite3.connect(path, check_same_thread=False)
             self._db.executescript(_SCHEMA)
+            self._migrate_nocase_names()
             self._db.commit()
         except sqlite3.Error as exc:
             raise RuntimeError(f"configuration database at {path} is unusable: {exc}") from exc
+
+    def _migrate_nocase_names(self) -> None:
+        """Rebuild a database created before the NOCASE primary key: get()
+        and remove() match names case-insensitively, so uniqueness must
+        too — "Foo" and "foo" must not coexist."""
+        row = self._db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'configs'"
+        ).fetchone()
+        if row is None or "COLLATE NOCASE" in row[0]:
+            return
+        self._db.execute("ALTER TABLE configs RENAME TO configs_legacy")
+        self._db.executescript(_SCHEMA)
+        self._db.execute(
+            "INSERT OR IGNORE INTO configs (name, base_url, credential, created_at)"
+            " SELECT name, base_url, credential, created_at FROM configs_legacy"
+        )
+        self._db.execute("DROP TABLE configs_legacy")
 
     # -- reads ------------------------------------------------------------
     def get(self, name: str) -> NamedConfig | None:

@@ -27,10 +27,13 @@ against *their* instance/profile. Configurations still in use by a mapping
 can't be removed until their users are remapped. Named configurations live
 in `/data/configs.db` on the same volume.
 
-Operators get a "Viewing configuration" dropdown on Home/Devices/Activity
-(`?config=name`): view-only — the stored mapping and approvals always use
-the user's own configuration. In the sidebar the operator pages are grouped
-under their own **Admin** section.
+Operators get a "Viewing configuration" dropdown in the sidebar
+(Home/Devices/Activity/Operator; the choice persists in a cookie): view-only —
+the cards follow it, each user's stored mapping and pages stay on their own
+configuration. An approval submitted while another configuration is viewed
+targets that configuration (its profiles fill the target dropdown); otherwise
+the operator's own mapping decides. In the sidebar the operator pages are
+grouped under their own **Admin** section.
 
 ## How it works
 
@@ -195,6 +198,8 @@ uv run pybabel compile -D messages -d aiopass/locales
 ```
 
 After UI changes, re-extract (`pybabel extract` + `pybabel update -D
-messages -i aiopass/locales/messages.pot -d aiopass/locales`) and compile.
-The compiled `.mo` files are committed so the Docker build needs no
-translation tooling.
+messages -i aiopass/locales/messages.pot -d aiopass/locales`). The compiled
+`.mo` files are not committed — they are build artifacts: the Docker build
+compiles them from the committed `.po` files in a build stage, and running
+the tests needs one
+`uv run pybabel compile -D messages -d aiopass/locales` first.

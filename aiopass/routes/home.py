@@ -69,6 +69,12 @@ def build(ctx) -> APIRouter:
             last = no_profile_seen.get(identity.user, 0.0)
             if now - last > _NO_PROFILE_COOLDOWN:
                 no_profile_seen[identity.user] = now
+                if len(no_profile_seen) > 1024:  # drop visitors long gone
+                    for gone in [
+                        u for u, t in no_profile_seen.items()
+                        if now - t > _NO_PROFILE_COOLDOWN and u != identity.user
+                    ]:
+                        del no_profile_seen[gone]
                 ctx.audit.record(user=identity.user, ip=identity.ip, result="no-profile")
                 logger.info(
                     "user=%s ip=%s result=profile-missing", identity.user, identity.ip
@@ -184,13 +190,18 @@ def build(ctx) -> APIRouter:
             ctx.audit.record(user=identity.user, ip=identity.ip, result="invalid-code")
             return finish({"kind": "bad_format"})
 
+        # Approvals follow the viewed configuration when one is selected —
+        # the landing's target dropdown lists that configuration's profiles.
+        override = view_override(ctx, request, identity)
         async with ctx.gate:
             try:
                 mapped = ctx.mapping.mapping_of(identity.user)
-                config_name = mapped[1] if mapped else ""
+                config_name = override or (mapped[1] if mapped else "")
                 client = ctx.pool.client(config_name)
                 snapshot = await client.config_snapshot()
-                wanted = ctx.dashboard.resolve_mapping(identity, snapshot, config_name)
+                wanted = ctx.dashboard.resolve_mapping(
+                    identity, snapshot, config_name, persist=not override
+                )
                 profile = find_profile(snapshot.profiles, wanted)
                 if target_name:
                     # Only an operator (a member of the operator group) may

@@ -103,9 +103,10 @@ class Dashboard:
         is_owner = is_operator(identity, self._settings)
         mapped = self._mapping.mapping_of(identity.user)
         mapped_config = mapped[1] if mapped else ""
-        # Operators may view any configuration (?config=name); the override
-        # only drives what the cards show — the stored mapping and any
-        # future approval keep using the user's own configuration.
+        # Operators may view any configuration (the sidebar selector's
+        # cookie); the override only drives what the cards show — the
+        # stored mapping stays the user's own. Approvals follow the viewed
+        # configuration (routes/home.py resolves them there too).
         config_name = config_override if config_override else mapped_config
         viewing_override = config_name != mapped_config
         client = self._pool.client(config_name)
@@ -198,6 +199,7 @@ class Dashboard:
             # A rejected uuid:password is its own state: the operator must
             # fix the credential, not wait for AIOStreams to come back.
             credential_error = isinstance(exc, UpstreamRejectedCredential)
+        unmatched = self._mapping.unmatched()
         return {
             "profile": profile,
             "wanted": wanted,
@@ -239,6 +241,7 @@ class Dashboard:
                         "%Y-%m-%d %H:%M UTC"
                     ),
                 }
-                for u in self._mapping.unmatched()[:10]
+                for u in unmatched[:10]
             ],
+            "missing_more": max(0, len(unmatched) - 10),
         }

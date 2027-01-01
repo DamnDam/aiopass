@@ -40,6 +40,12 @@
       {% endfor %}
       </tbody>
     </table>
+    {% if missing_more %}
+    <p class="text-body-secondary small mb-0 mt-2">
+      {%- set n = missing_more -%}
+      {{ ngettext("%(n)s more user not shown.", "%(n)s more users not shown.", n) % {"n": n} }}
+    </p>
+    {% endif %}
   </div>
 </div>
 {% endif %}

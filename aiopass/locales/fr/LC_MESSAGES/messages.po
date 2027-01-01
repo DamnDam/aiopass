@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: aiopass VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2027-01-01 02:54+0100\n"
+"POT-Creation-Date: 2027-01-01 03:34+0100\n"
 "PO-Revision-Date: 2027-01-01 01:30+0100\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -768,6 +768,14 @@ msgstr "Mapper"
 #: aiopass/templates/partials/missing.html:31
 msgid "Map…"
 msgstr "Mapper…"
+
+#: aiopass/templates/partials/missing.html:45
+#, python-format
+msgid "%(n)s more user not shown."
+msgid_plural "%(n)s more users not shown."
+msgstr[0] "%(n)s utilisateur de plus non affiché."
+msgstr[1] "%(n)s utilisateurs de plus non affichés."
+msgstr[2] "%(n)s utilisateurs de plus non affichés."
 
 #: aiopass/templates/partials/operator_info.html:10
 msgid "Open the AIOStreams configuration"

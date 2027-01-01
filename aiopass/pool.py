@@ -60,7 +60,19 @@ class UpstreamPool:
         spec = self.spec(name)
         return spec.url if spec else self._default_url
 
+    async def drop(self, name: str) -> None:
+        """Forget a removed configuration's client and close it, so a
+        later re-add with the same name (the credential-fix flow) builds
+        a fresh one instead of serving the old URL or credential."""
+        with self._lock:
+            client = self._cache.pop(name, None)
+            if client is not None:
+                self._owned = [c for c in self._owned if c is not client]
+        if client is not None:
+            await client.aclose()
+
     async def aclose_owned(self) -> None:
         for client in self._owned:
             await client.aclose()
         self._owned.clear()
+        self._cache.clear()

@@ -191,6 +191,9 @@ def build(ctx) -> APIRouter:
                 settings.csrf_secret, path="/profiles",
             )
         if configs.remove(name):
+            # A re-added configuration (the credential-fix flow) must build
+            # a fresh client, not serve the evicted name's old one.
+            await pool.drop(name)
             ctx.audit.record(
                 user=identity.user, ip=identity.ip, result="config-removed",
             )

@@ -156,6 +156,7 @@ class UpstreamStub:
         call = {
             "method": request.method,
             "path": request.url.path,
+            "url": str(request.url),
             "auth": request.headers.get("authorization"),
             "token": request.headers.get("x-mediabrowser-token"),
             "raw": request.url.params.get("raw"),

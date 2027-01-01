@@ -475,6 +475,16 @@ async def test_missing_mapping_audited_once_and_listed_for_owner(make_app):
     # …and the card moved off the operator page.
     assert "Missing profile mappings" not in operator_view.text
 
+async def test_missing_users_beyond_ten_are_counted(make_app):
+    """The card lists the newest ten; the rest are counted, not hidden."""
+    app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
+    stranger = {"Remote-Groups": "family"}
+    async with client_for(app) as client:
+        for i in range(1, 12):
+            await client.get("/", headers={**stranger, "Remote-User": f"u{i:02d}"})
+        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
+    assert view.text.count('name="user" value="u') == 10
+    assert "1 more user not shown." in view.text
 
 async def test_mapped_users_are_not_listed(make_app):
     app, _ = make_app({"PROFILE_MAP": "alice=Alice"})
@@ -1423,6 +1433,34 @@ async def test_config_remove_after_unmapping(make_app):
         operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
     assert "Configuration second removed." in operator.text
 
+async def test_config_remove_then_readd_builds_a_fresh_client(make_app):
+    """Remove + re-add (the credential-fix flow) must rebuild the pool's
+    client: a cached one would keep serving the old URL or credential."""
+    second = _second_stub()
+    app, _ = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
+    async with client_for(app) as client:
+        token = await get_csrf(client)
+        # The Profiles tab probes every configuration: caches the client.
+        await client.get("/partials/profiles_tab", headers=BRIDGE_HEADERS)
+        user_calls = second.calls_to("/api/v1/user")
+        assert sum(c["url"].startswith(SECOND_URL) for c in user_calls) == 1
+        await client.post(
+            "/configs/remove",
+            headers=BRIDGE_HEADERS,
+            data={"name": "second", "csrf": token},
+            follow_redirects=False,
+        )
+        await client.post(
+            "/configs/add",
+            headers=BRIDGE_HEADERS,
+            data={"name": "second", "url": "http://moved.test",
+                  "credential": SECOND_CREDENTIAL, "csrf": token},
+            follow_redirects=False,
+        )
+        await client.get("/partials/profiles_tab", headers=BRIDGE_HEADERS)
+    user_calls = second.calls_to("/api/v1/user")
+    assert sum(c["url"].startswith("http://moved.test") for c in user_calls) == 2
+    assert sum(c["url"].startswith(SECOND_URL) for c in user_calls) == 1
 
 async def test_user_mapped_to_named_config_uses_it(make_app):
     second = _second_stub()
@@ -1452,6 +1490,26 @@ async def test_user_mapped_to_named_config_uses_it(make_app):
     assert response.status_code in (200, 303)
     assert second.approve_calls()
     assert not stub.approve_calls()
+
+
+async def test_operator_approval_targets_the_viewed_config(make_app):
+    """Approving while viewing another configuration resolves profiles
+    there: the target dropdown offers that configuration's profiles."""
+    second = _second_stub()
+    app, stub = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
+    async with client_for(app) as client:
+        client.cookies.set("aiopass.view_config", "second")
+        landing = await client.get("/", headers=BRIDGE_HEADERS)
+        assert 'value="Zoe"' in landing.text  # second's profiles in the dropdown
+        token = await get_csrf(client)
+        response = await client.post(
+            "/approve",
+            headers={**BRIDGE_HEADERS, "X-Requested-With": "fetch"},
+            data={"code": "111111", "csrf": token, "target": "Zoe"},
+        )
+    assert response.status_code == 200
+    assert second.approve_calls()[-1]["body"] == {"code": "111111", "profile": "zoe"}
+    assert not stub.approve_calls()  # the default instance was never asked
 
 
 async def test_profiles_page_and_fragment_list_named_configs(make_app):
@@ -1491,6 +1549,28 @@ async def test_mapping_db_migration_adds_config_column(make_app, tmp_path):
     reopened = MappingStore(str(db))
     assert reopened.mapping_of("alice") == ("Alice", "")  # migrated, default config
     reopened.close()
+
+def test_config_db_migration_makes_names_case_insensitive(tmp_path):
+    db = tmp_path / "configs.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE configs ("
+        " name TEXT PRIMARY KEY, base_url TEXT NOT NULL,"
+        " credential TEXT NOT NULL, created_at INTEGER NOT NULL)"
+    )
+    conn.execute(
+        "INSERT INTO configs VALUES ('Second', 'http://second.test', 'uuid:pw', 1)"
+    )
+    conn.commit()
+    conn.close()
+
+    from aiopass.config_store import ConfigStore
+
+    store = ConfigStore(str(db))
+    assert store.get("second") is not None  # reads were always case-insensitive
+    assert not store.add("second", "x", "u2:p2")  # now any letter case is taken
+    assert not store.add("SECOND", "x", "u2:p2")
+    store.close()
 
 async def test_operator_config_switcher_is_view_only(make_app):
     """The sidebar selector's cookie shows another configuration's cards on
