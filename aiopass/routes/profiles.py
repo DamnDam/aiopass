@@ -37,6 +37,8 @@ def build(ctx) -> APIRouter:
         Profiles card — set for the page AND its async fragment, so a
         refresh swap can't empty the table."""
         data["profile_rows"] = _profile_rows()
+        # The intro mentions automatch only while it is actually on.
+        data["auto_match"] = settings.auto_match
         overview = data.get("config_rows")
         if overview is None:
             overview = await ctx.overview.rows(
@@ -164,57 +166,6 @@ def build(ctx) -> APIRouter:
         )
         return redirect_with_flash(
             {"kind": "mapping_added", "profile": user, "device": profile_label},
-            identity, settings.csrf_secret, path="/profiles",
-        )
-
-    @router.post("/profiles/config", response_class=HTMLResponse)
-    async def profiles_config(request: Request) -> Response:
-        """Move a mapped user to another configuration; the profile stays and
-        must exist there. Unmapped users have nothing to move."""
-        identity = require_bridge_access(request, settings)
-        denied = operator_denied(ctx, request, identity)
-        if denied is not None:
-            return denied
-        form = await request.form()
-        if not csrf_ok(request, form):
-            return await _csrf_denied(request, identity, "Profiles")
-        user = str(form.get("user") or "").strip()
-        config_name = str(form.get("config") or "").strip()
-        current = mapping.mapping_of(user)
-        if not user or current is None or (
-            config_name and configs.get(config_name) is None
-        ):
-            return RedirectResponse("/profiles", status_code=303)
-        profile_name = current[0]
-        if config_name:
-            async with gate:
-                try:
-                    snapshot = await pool.client(config_name).config_snapshot()
-                except UpstreamError:
-                    return redirect_with_flash(
-                        {"kind": "config_unreachable"}, identity,
-                        settings.csrf_secret, path="/profiles",
-                    )
-            if find_profile(snapshot.profiles, profile_name) is None:
-                return redirect_with_flash(
-                    {
-                        "kind": "config_profile_missing",
-                        "profile": user,
-                        "device": config_name,
-                    },
-                    identity, settings.csrf_secret, path="/profiles",
-                )
-        mapping.set(user, profile_name, "manual", config_name)
-        logger.info(
-            "user=%s config=%s operator=%s ip=%s result=config-mapped",
-            user, config_name or "default", identity.user, identity.ip,
-        )
-        return redirect_with_flash(
-            {
-                "kind": "config_mapped",
-                "profile": user,
-                "device": config_name or "default",
-            },
             identity, settings.csrf_secret, path="/profiles",
         )
 

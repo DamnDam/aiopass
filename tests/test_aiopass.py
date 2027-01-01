@@ -514,6 +514,8 @@ async def test_operator_page_shows_config_and_version(make_app):
     assert "v2.42.0" in response.text  # from the status endpoint
     # The configure link is the real signed-in URL: uuid + hashed token.
     assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure"' in response.text
+    # Only the default configuration exists: no sidebar dropdown.
+    assert 'id="config-switcher"' not in response.text
 
 
 async def test_profiles_page_lists_mapped_users(make_app):
@@ -534,8 +536,16 @@ async def test_profiles_page_lists_mapped_users(make_app):
     assert ">missing</span>" not in response.text
     # Editing UI: a trash button per row and an add row with a profile
     # dropdown of every AIOStreams profile.
+    assert "mapped automatically" in response.text  # automatch is on
     assert response.text.count("/profiles/remove") == 2
     assert 'action="/profiles/add"' in response.text
+    # Mapped rows state their configuration as text — nothing to edit;
+    # only the add row picks a configuration.
+    assert "<td>Default</td>" in response.text
+    assert "/profiles/config" not in response.text
+    # Only the default configuration exists: the add row's config picker
+    # is grayed out (disabled), not removed.
+    assert 'id="add-config-select" disabled' in response.text
     assert "<option value=\"Alice\">" in response.text
     assert "<option value=\"Samantha\">" in response.text
     assert "<option value=\"Bob\">" in response.text  # offered, though unmapped
@@ -552,8 +562,10 @@ async def test_profiles_page_lists_mapped_users(make_app):
     # Inline handlers moved to the page script — the only ones left are
     # the language/config pickers in the chrome (footer, sidebar).
     assert response.text.count("onchange=") == 1
-    # Deep link into the configure app's profiles page, on the signed-in URL.
-    assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=profiles"' in response.text
+    # The config name links to the whole configure app, not just the
+    # profiles page; the status badge is not a link anymore.
+    assert '<a href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure" target="_blank" rel="noopener">default</a>' in response.text
+    assert 'href="https://aio.example.com/stremio/018f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b/enc-t0ken/configure/?page=profiles"' not in response.text
 
 
 async def test_automatch_can_be_disabled_by_env(make_app):
@@ -568,6 +580,7 @@ async def test_automatch_can_be_disabled_by_env(make_app):
         operator = await client.get("/profiles", headers=BRIDGE_HEADERS)
         assert "alice" in operator.text  # the missing-mappings card lists her
         assert "auto-matched" not in operator.text  # and nothing mapped itself
+        assert "mapped automatically" not in operator.text  # no promise either
         activity = await client.get("/activity", headers=BRIDGE_HEADERS)
         assert "auto-matched" not in activity.text
 
@@ -1441,69 +1454,6 @@ async def test_user_mapped_to_named_config_uses_it(make_app):
     assert not stub.approve_calls()
 
 
-async def test_config_change_profile_missing_refused(make_app):
-    app, stub = make_app(
-        named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, _second_stub())}
-    )
-    async with client_for(app) as client:
-        token = await get_csrf(client)
-        # alice is seeded to Alice on the default config; second has no Alice.
-        response = await client.post(
-            "/profiles/config",
-            headers=BRIDGE_HEADERS,
-            data={"user": "alice", "config": "second", "csrf": token},
-            follow_redirects=False,
-        )
-        assert response.status_code == 303
-        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
-    assert "doesn&#39;t have a" in view.text and "Alice" in view.text
-
-    # The mapping still points at the default configuration: her approval
-    # keeps hitting the default instance.
-    async with client_for(app) as client:
-        await client.get("/", headers=BRIDGE_HEADERS)
-        token = client.cookies.get("aiopass.csrf")
-        await client.post(
-            "/approve",
-            headers=BRIDGE_HEADERS,
-            data={"code": "111111", "csrf": token},
-        )
-    assert stub.approve_calls()
-
-
-async def test_config_change_moves_user(make_app):
-    second = _second_stub(
-        profiles=[
-            {"id": "", "name": None},
-            {"id": "alice", "name": "Alice"},
-            {"id": "zoe", "name": "Zoe"},
-        ]
-    )
-    app, stub = make_app(named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, second)})
-    async with client_for(app) as client:
-        token = await get_csrf(client)
-        response = await client.post(
-            "/profiles/config",
-            headers=BRIDGE_HEADERS,
-            data={"user": "alice", "config": "second", "csrf": token},
-            follow_redirects=False,
-        )
-        assert response.status_code == 303
-        view = await client.get("/profiles", headers=BRIDGE_HEADERS)
-    assert "now uses the second configuration" in view.text
-
-    async with client_for(app) as client:
-        await client.get("/", headers=BRIDGE_HEADERS)
-        token = client.cookies.get("aiopass.csrf")
-        await client.post(
-            "/approve",
-            headers=BRIDGE_HEADERS,
-            data={"code": "111111", "csrf": token},
-        )
-    assert second.approve_calls()
-    assert not stub.approve_calls()
-
-
 async def test_profiles_page_and_fragment_list_named_configs(make_app):
     app, _ = make_app(
         named_configs={"second": (SECOND_URL, SECOND_CREDENTIAL, _second_stub())}
@@ -1513,6 +1463,8 @@ async def test_profiles_page_and_fragment_list_named_configs(make_app):
         fragment = await client.get("/partials/profiles_tab", headers=BRIDGE_HEADERS)
     assert "<option value=\"second\">second</option>" in view.text
     assert "<option value=\"second\">second</option>" in fragment.text
+    # Named configs exist: the add row's config picker stays editable.
+    assert 'id="add-config-select" disabled' not in view.text
     assert "PROFILE_OPTIONS" in view.text  # per-config profile lists for the JS
     assert '"second": ["Zoe"]' in view.text
 

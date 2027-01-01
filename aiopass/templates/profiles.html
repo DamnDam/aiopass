@@ -63,10 +63,6 @@
         + "/?page=profiles", "_blank", "noopener");
       return;
     }
-    if (select.classList.contains("config-select")) {
-      select.form?.submit();  // move the user; the profile must exist there
-      return;
-    }
     if (select.classList.contains("map-select") && select.value) {
       select.form?.submit();
     }

@@ -7,28 +7,17 @@
     <div class="d-flex align-items-center justify-content-between mb-2">
       <h1 class="h5 card-title mb-0">{{ gettext("Profiles") }}</h1>
     </div>
-    <p class="text-body-secondary small mb-2">{% trans %}Who signs in as which AIOStreams profile, on which configuration. A
-      first login matching a profile name (any letter case) of the default
-      configuration is mapped automatically.{% endtrans %}</p>
+    <p class="text-body-secondary small mb-2">{% trans %}Who signs in as which AIOStreams profile, on which
+      configuration.{% endtrans %}
+      {%- if auto_match %} {% trans %}A first login matching a profile name (any letter
+      case) of the default configuration is mapped automatically.{% endtrans %}{% endif %}</p>
     <table class="table table-sm align-middle mb-0">
       <thead><tr><th>{{ gettext("User") }}</th><th>{{ gettext("Configuration") }}</th><th>{{ gettext("Profile") }}</th><th class="w-auto"></th></tr></thead>
       <tbody>
       {% for row in profile_rows %}
       <tr>
         <td>{{ row.user }}</td>
-        <td>
-          <form method="post" action="/profiles/config">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="user" value="{{ row.user }}">
-            <select class="form-select form-select-sm config-select" name="config"
-                    aria-label="{{ gettext('Configuration for') }} {{ row.user }}">
-              <option value="" {% if not row.config %}selected{% endif %}>{{ gettext("Default") }}</option>
-              {% for c in named_configs %}
-              <option value="{{ c.name }}" {% if row.config == c.name %}selected{% endif %}>{{ c.name }}</option>
-              {% endfor %}
-            </select>
-          </form>
-        </td>
+        <td>{% if row.config %}{{ row.config }}{% else %}{{ gettext("Default") }}{% endif %}</td>
         <td>{{ row.profile }}</td>
         <td class="text-end">
           <form method="post" action="/profiles/remove" class="d-inline">
@@ -52,7 +41,8 @@
         </td>
         <td>
           <select class="form-select form-select-sm" name="config" form="add-mapping"
-                  id="add-config-select" aria-label="{{ gettext('Configuration') }}">
+                  id="add-config-select" {% if not named_configs %}disabled{% endif %}
+                  aria-label="{{ gettext('Configuration') }}">
             <option value="" selected>{{ gettext("Default") }}</option>
             {% for c in named_configs %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}
           </select>

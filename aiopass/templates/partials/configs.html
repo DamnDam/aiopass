@@ -13,14 +13,15 @@
           <tbody>
           {% for row in config_rows %}
           <tr>
-            <td>{{ row.name }}{% if row.env %} <span class="badge text-bg-secondary">{{ gettext("env") }}</span>{% endif %}</td>
+            <td>
+              {% if row.configure_url %}
+              <a href="{{ row.configure_url }}" target="_blank" rel="noopener">{{ row.name }}</a>
+              {% else %}{{ row.name }}{% endif %}
+              {% if row.env %} <span class="badge text-bg-secondary">{{ gettext("env") }}</span>{% endif %}
+            </td>
             <td class="text-break">{{ row.url }}</td>
             <td>{% if row.snapshot %}{{ row.profiles }}{% else %}—{% endif %}</td>
             <td>
-              {% if row.configure_url %}
-              <a href="{{ row.configure_url }}/?page=profiles" target="_blank" rel="noopener"
-                 class="text-decoration-none">
-              {% endif %}
               {% if row.status == 'ok' %}
               <span class="badge text-bg-success">{{ gettext("up") }}</span>
               {% elif row.status == 'rejected' %}
@@ -28,7 +29,6 @@
               {% else %}
               <span class="badge text-bg-warning">{{ gettext("unreachable") }}</span>
               {% endif %}
-              {% if row.configure_url %}</a>{% endif %}
             </td>
             <td class="text-end">
               {% if not row.env %}

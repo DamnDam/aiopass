@@ -188,16 +188,6 @@ def flash_context(payload: dict, gettext) -> dict:
             "text": gettext("Configuration %(name)s removed.")
             % {"name": profile},
         }
-    if kind == "config_mapped":
-        return {
-            "severity": "success",
-            "text": gettext(
-                "%(user)s now uses the %(config)s configuration."
-            ) % {
-                "user": profile or gettext("The user"),
-                "config": device or gettext("default"),
-            },
-        }
     if kind == "config_in_use":
         return {
             "severity": "warning",
@@ -212,17 +202,6 @@ def flash_context(payload: dict, gettext) -> dict:
             "text": gettext(
                 "A configuration named “%(name)s” already exists."
             ) % {"name": profile},
-        }
-    if kind == "config_profile_missing":
-        return {
-            "severity": "warning",
-            "text": gettext(
-                "“%(config)s” doesn't have a “%(profile)s” profile. "
-                "Remove the mapping and add it again on that configuration."
-            ) % {
-                "config": device or gettext("That configuration"),
-                "profile": profile,
-            },
         }
     if kind == "config_unreachable":
         return {
@@ -285,7 +264,6 @@ FLASH_STATUS = {
     "mapping_seeded": 409,
     "config_in_use": 409,
     "config_duplicate": 409,
-    "config_profile_missing": 404,
     "config_unreachable": 503,
     "config_bad_credential": 502,
     "config_bad_name": 400,

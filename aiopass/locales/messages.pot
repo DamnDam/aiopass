@@ -1,5 +1,5 @@
 # Translations template for aiopass.
-# Copyright (C) 2027 Damien Thébault
+# Copyright (C) 2027 ORGANIZATION
 # This file is distributed under the same license as the aiopass project.
 # FIRST AUTHOR <EMAIL@ADDRESS>, 2027.
 #
@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: aiopass VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2027-01-01 02:11+0100\n"
+"POT-Creation-Date: 2027-01-01 02:54+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -31,13 +31,13 @@ msgstr ""
 msgid "The device"
 msgstr ""
 
-#: aiopass/flash.py:84 aiopass/templates/landing.html:119
+#: aiopass/flash.py:84 aiopass/templates/landing.html:120
 msgid ""
 "That code is unknown, expired or already approved. Generate a new one on "
 "the device and try again."
 msgstr ""
 
-#: aiopass/flash.py:92 aiopass/templates/landing.html:116
+#: aiopass/flash.py:92 aiopass/templates/landing.html:117
 msgid "Enter the six-digit code exactly as your device shows it."
 msgstr ""
 
@@ -48,17 +48,17 @@ msgid ""
 "(\"%(account)s\")."
 msgstr ""
 
-#: aiopass/flash.py:108 aiopass/templates/landing.html:121
+#: aiopass/flash.py:108 aiopass/templates/landing.html:122
 msgid ""
 "This profile has a PIN, which AIOPass doesn't hold. Ask the operator to "
 "remove it."
 msgstr ""
 
-#: aiopass/flash.py:116 aiopass/templates/landing.html:120
+#: aiopass/flash.py:116 aiopass/templates/landing.html:121
 msgid "Only the operator can approve a code for another profile."
 msgstr ""
 
-#: aiopass/flash.py:123 aiopass/templates/landing.html:122
+#: aiopass/flash.py:123 aiopass/templates/landing.html:123
 msgid "Too many attempts. Wait a minute before trying again."
 msgstr ""
 
@@ -124,67 +124,47 @@ msgstr ""
 
 #: aiopass/flash.py:195
 #, python-format
-msgid "%(user)s now uses the %(config)s configuration."
-msgstr ""
-
-#: aiopass/flash.py:197
-msgid "The user"
-msgstr ""
-
-#: aiopass/flash.py:198
-msgid "default"
-msgstr ""
-
-#: aiopass/flash.py:205
-#, python-format
 msgid ""
 "“%(config)s” still has mapped users. Remove those mappings on the "
 "Profiles tab first."
 msgstr ""
 
-#: aiopass/flash.py:207 aiopass/flash.py:223
+#: aiopass/flash.py:197
 msgid "That configuration"
 msgstr ""
 
-#: aiopass/flash.py:213
+#: aiopass/flash.py:203
 #, python-format
 msgid "A configuration named “%(name)s” already exists."
 msgstr ""
 
-#: aiopass/flash.py:220
-#, python-format
-msgid ""
-"“%(config)s” doesn't have a “%(profile)s” profile. Remove the mapping and"
-" add it again on that configuration."
-msgstr ""
-
-#: aiopass/flash.py:231
+#: aiopass/flash.py:210
 msgid ""
 "The configuration didn't answer. Check its URL and that the instance is "
 "up, then try again."
 msgstr ""
 
-#: aiopass/flash.py:239
+#: aiopass/flash.py:218
 msgid ""
 "AIOStreams rejected that uuid:password. Check the credential and try "
 "again."
 msgstr ""
 
-#: aiopass/flash.py:247
+#: aiopass/flash.py:226
 msgid ""
 "Use a name of letters, digits, spaces, dots, dashes or underscores — "
 "“default” is reserved."
 msgstr ""
 
-#: aiopass/flash.py:255
+#: aiopass/flash.py:234
 msgid "The URL must start with http:// or https://."
 msgstr ""
 
-#: aiopass/flash.py:261
+#: aiopass/flash.py:240
 msgid "The credential must be uuid:password."
 msgstr ""
 
-#: aiopass/flash.py:266
+#: aiopass/flash.py:245
 msgid ""
 "The bridge couldn't complete the request. Try again in a moment; if it "
 "keeps failing, tell the operator."
@@ -290,7 +270,7 @@ msgid "Sign out"
 msgstr ""
 
 #: aiopass/templates/base.html:64 aiopass/templates/landing.html:9
-#: aiopass/templates/landing.html:166
+#: aiopass/templates/landing.html:17 aiopass/templates/landing.html:167
 msgid "Close"
 msgstr ""
 
@@ -321,118 +301,118 @@ msgid "Check the <a href=\"/operator\">Operator page</a> for details and fixes."
 msgstr ""
 
 #: aiopass/templates/landing.html:14
-msgid "Get the app"
+msgid "No profile yet"
 msgstr ""
 
 #: aiopass/templates/landing.html:15
+msgid "Your account doesn't map to a profile"
+msgstr ""
+
+#: aiopass/templates/landing.html:15
+#, python-format
+msgid "(looked for “%(account)s”)"
+msgstr ""
+
+#: aiopass/templates/landing.html:16
+#, python-format
+msgid "Ask the operator to map your account (“%(account)s”) to a profile."
+msgstr ""
+
+#: aiopass/templates/landing.html:22
+msgid "Get the app"
+msgstr ""
+
+#: aiopass/templates/landing.html:23
 msgid ""
 "The <strong>AIOStreams app</strong> plays your catalogs and streams\n"
 "      with your profile — the same app everywhere."
 msgstr ""
 
-#: aiopass/templates/landing.html:18
+#: aiopass/templates/landing.html:26
 msgid "Open in browser"
 msgstr ""
 
-#: aiopass/templates/landing.html:19
+#: aiopass/templates/landing.html:27
 msgid "Android phone / TV"
 msgstr ""
 
-#: aiopass/templates/landing.html:20
+#: aiopass/templates/landing.html:28
 msgid "Windows / Mac / Linux"
 msgstr ""
 
-#: aiopass/templates/landing.html:21
+#: aiopass/templates/landing.html:29
 msgid "iPhone / iPad / Apple TV"
 msgstr ""
 
-#: aiopass/templates/landing.html:22
+#: aiopass/templates/landing.html:30
 msgid "LG TVs"
 msgstr ""
 
-#: aiopass/templates/landing.html:23
+#: aiopass/templates/landing.html:31
 msgid "Samsung TVs"
 msgstr ""
 
-#: aiopass/templates/landing.html:27
+#: aiopass/templates/landing.html:35
 msgid "Server address to enter in the app"
 msgstr ""
 
-#: aiopass/templates/landing.html:29
+#: aiopass/templates/landing.html:37
 msgid "AIOStreams server address"
 msgstr ""
 
-#: aiopass/templates/landing.html:37
+#: aiopass/templates/landing.html:45
 msgid "Your profile"
 msgstr ""
 
-#: aiopass/templates/landing.html:38
+#: aiopass/templates/landing.html:46
 msgid "Couldn't reach AIOStreams. Retry in a moment."
 msgstr ""
 
-#: aiopass/templates/landing.html:44
-msgid "No profile yet"
-msgstr ""
-
-#: aiopass/templates/landing.html:45
-msgid "Your account doesn't map to a profile"
-msgstr ""
-
-#: aiopass/templates/landing.html:45
-#, python-format
-msgid "(looked for “%(account)s”)"
-msgstr ""
-
-#: aiopass/templates/landing.html:46
-#, python-format
-msgid "Ask the operator to map your account (“%(account)s”) to a profile."
-msgstr ""
-
-#: aiopass/templates/landing.html:53
+#: aiopass/templates/landing.html:54
 msgid "Devices you sign in will use the profile"
 msgstr ""
 
-#: aiopass/templates/landing.html:56
+#: aiopass/templates/landing.html:57
 msgid "Add a device"
 msgstr ""
 
-#: aiopass/templates/landing.html:58
+#: aiopass/templates/landing.html:59
 msgid ""
 "On the device, open the app's sign-in screen and choose <strong>Quick "
 "Connect</strong>."
 msgstr ""
 
-#: aiopass/templates/landing.html:59
+#: aiopass/templates/landing.html:60
 msgid "Type the six-digit code it shows here."
 msgstr ""
 
-#: aiopass/templates/landing.html:66
+#: aiopass/templates/landing.html:67
 msgid "Quick Connect code"
 msgstr ""
 
-#: aiopass/templates/landing.html:70
+#: aiopass/templates/landing.html:71
 msgid "Profile to approve for"
-msgstr ""
-
-#: aiopass/templates/landing.html:72
-#, python-format
-msgid "My profile (%(name)s)"
 msgstr ""
 
 #: aiopass/templates/landing.html:73
 #, python-format
+msgid "My profile (%(name)s)"
+msgstr ""
+
+#: aiopass/templates/landing.html:74
+#, python-format
 msgid "%(name)s (config)"
 msgstr ""
 
-#: aiopass/templates/landing.html:81
+#: aiopass/templates/landing.html:82
 msgid "Approve"
 msgstr ""
 
-#: aiopass/templates/landing.html:90
+#: aiopass/templates/landing.html:91
 msgid "Other apps that work"
 msgstr ""
 
-#: aiopass/templates/landing.html:91
+#: aiopass/templates/landing.html:92
 msgid ""
 "Your configuration is also a Jellyfin-compatible server, so\n"
 "      Jellyfin apps sign in too — enter the same server address, pick the"
@@ -440,37 +420,37 @@ msgid ""
 "      the operator (or a profile's PIN after a slash)."
 msgstr ""
 
-#: aiopass/templates/landing.html:103
+#: aiopass/templates/landing.html:104
 msgid "The AIOStreams app is the better fit where it runs — see the"
 msgstr ""
 
-#: aiopass/templates/landing.html:104
+#: aiopass/templates/landing.html:105
 msgid "Jellyfin apps notes"
 msgstr ""
 
-#: aiopass/templates/landing.html:117
+#: aiopass/templates/landing.html:118
 msgid "Session expired. Reload the page and try again."
 msgstr ""
 
-#: aiopass/templates/landing.html:118
+#: aiopass/templates/landing.html:119
 msgid "Your profile isn't set up yet. Ask the operator to map your account."
 msgstr ""
 
-#: aiopass/templates/landing.html:123
+#: aiopass/templates/landing.html:124
 msgid ""
 "AIOStreams rejected the bridge's credential. The operator needs to update"
 " it."
 msgstr ""
 
-#: aiopass/templates/landing.html:124
+#: aiopass/templates/landing.html:125
 msgid "The bridge couldn't complete the request. Try again in a moment."
 msgstr ""
 
-#: aiopass/templates/landing.html:145
+#: aiopass/templates/landing.html:146
 msgid "The request didn't reach AIOPass properly. Reload the page and try again."
 msgstr ""
 
-#: aiopass/templates/landing.html:149
+#: aiopass/templates/landing.html:150
 msgid "Network error. Reload the page and try again."
 msgstr ""
 
@@ -478,19 +458,20 @@ msgstr ""
 msgid "Configuration issues"
 msgstr ""
 
-#: aiopass/templates/partials/profiles.html:63
-#: aiopass/templates/profiles.html:21
+#: aiopass/templates/partials/profiles.html:53
+#: aiopass/templates/profiles.html:22
 msgid "Profile…"
 msgstr ""
 
-#: aiopass/templates/partials/profiles.html:64
-#: aiopass/templates/profiles.html:24
+#: aiopass/templates/partials/missing.html:33
+#: aiopass/templates/partials/profiles.html:55
+#: aiopass/templates/profiles.html:27
 msgid "Default profile"
 msgstr ""
 
-#: aiopass/templates/partials/missing.html:33
-#: aiopass/templates/partials/profiles.html:66
-#: aiopass/templates/profiles.html:28
+#: aiopass/templates/partials/missing.html:35
+#: aiopass/templates/partials/profiles.html:57
+#: aiopass/templates/profiles.html:32
 msgid "Create a new profile…"
 msgstr ""
 
@@ -524,13 +505,13 @@ msgstr ""
 
 #: aiopass/templates/partials/activity.html:9
 #: aiopass/templates/partials/missing.html:13
-#: aiopass/templates/partials/profiles.html:14
+#: aiopass/templates/partials/profiles.html:15
 msgid "User"
 msgstr ""
 
 #: aiopass/templates/partials/activity.html:9
-#: aiopass/templates/partials/profiles.html:14
-#: aiopass/templates/partials/profiles.html:62
+#: aiopass/templates/partials/profiles.html:15
+#: aiopass/templates/partials/profiles.html:52
 msgid "Profile"
 msgstr ""
 
@@ -600,24 +581,24 @@ msgstr ""
 msgid "Status"
 msgstr ""
 
-#: aiopass/templates/partials/configs.html:16
+#: aiopass/templates/partials/configs.html:20
 msgid "env"
 msgstr ""
 
-#: aiopass/templates/partials/configs.html:25
+#: aiopass/templates/partials/configs.html:26
 msgid "up"
 msgstr ""
 
-#: aiopass/templates/partials/configs.html:27
+#: aiopass/templates/partials/configs.html:28
 msgid "rejected"
 msgstr ""
 
-#: aiopass/templates/partials/configs.html:29
+#: aiopass/templates/partials/configs.html:30
 msgid "unreachable"
 msgstr ""
 
 #: aiopass/templates/partials/configs.html:39
-#: aiopass/templates/partials/profiles.html:38
+#: aiopass/templates/partials/profiles.html:27
 msgid "Remove"
 msgstr ""
 
@@ -646,7 +627,7 @@ msgid "uuid:password credential"
 msgstr ""
 
 #: aiopass/templates/partials/configs.html:66
-#: aiopass/templates/partials/profiles.html:70
+#: aiopass/templates/partials/profiles.html:61
 msgid "Add"
 msgstr ""
 
@@ -710,13 +691,12 @@ msgid "Map to"
 msgstr ""
 
 #: aiopass/templates/partials/missing.html:25
-#: aiopass/templates/partials/profiles.html:24
 msgid "Configuration for"
 msgstr ""
 
 #: aiopass/templates/partials/missing.html:26
-#: aiopass/templates/partials/profiles.html:25
-#: aiopass/templates/partials/profiles.html:56
+#: aiopass/templates/partials/profiles.html:20
+#: aiopass/templates/partials/profiles.html:46
 msgid "Default"
 msgstr ""
 
@@ -761,26 +741,30 @@ msgstr ""
 
 #: aiopass/templates/partials/profiles.html:10
 msgid ""
-"Who signs in as which AIOStreams profile, on which configuration. A\n"
-"      first login matching a profile name (any letter case) of the "
-"default\n"
-"      configuration is mapped automatically."
+"Who signs in as which AIOStreams profile, on which\n"
+"      configuration."
 msgstr ""
 
-#: aiopass/templates/partials/profiles.html:14
-#: aiopass/templates/partials/profiles.html:55
+#: aiopass/templates/partials/profiles.html:12
+msgid ""
+"A first login matching a profile name (any letter\n"
+"      case) of the default configuration is mapped automatically."
+msgstr ""
+
+#: aiopass/templates/partials/profiles.html:15
+#: aiopass/templates/partials/profiles.html:45
 msgid "Configuration"
 msgstr ""
 
-#: aiopass/templates/partials/profiles.html:39
+#: aiopass/templates/partials/profiles.html:28
 msgid "Remove mapping for"
 msgstr ""
 
-#: aiopass/templates/partials/profiles.html:51
+#: aiopass/templates/partials/profiles.html:40
 msgid "username"
 msgstr ""
 
-#: aiopass/templates/partials/profiles.html:51
+#: aiopass/templates/partials/profiles.html:40
 msgid "Username"
 msgstr ""
 

@@ -65,12 +65,17 @@ def view_override(ctx: Context, request: Request, identity: Identity) -> str:
     return requested if ctx.configs.get(requested) is not None else ""
 
 
-def config_switch(ctx: Context, current: str) -> dict:
-    """Sidebar selector state: options and the currently viewed config."""
+def config_switch(ctx: Context, current: str) -> dict | None:
+    """Sidebar selector state: options and the currently viewed config.
+    None when only the default configuration exists — nothing to switch,
+    so the sidebar doesn't render a one-option dropdown."""
+    named = ctx.configs.all()
+    if not named:
+        return None
     return {
         "current": current,
         "options": [{"key": "", "name": "default"}]
-        + [{"key": c.name, "name": c.name} for c in ctx.configs.all()],
+        + [{"key": c.name, "name": c.name} for c in named],
     }
 
 
