@@ -1,4 +1,5 @@
 name: Test & Build
+# Test first; the image only builds from a green tree.
 
 on:
   push:
@@ -6,6 +7,20 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+  # Called by Release: build an explicit ref and tag the image semver +
+  # latest from the release's version. A called workflow runs on the
+  # caller's ref (never the pushed tag), so ref-derived tags don't apply
+  # there — the `version` input drives the tag set instead.
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to check out and build (empty: the triggering ref)"
+        type: string
+        required: false
+      version:
+        description: "Release version (X.Y.Z); when set, image tags are its semver + latest"
+        type: string
+        required: false
 
 # The Actions UI run list: the PR's head branch for pull requests, the
 # branch or tag name for pushes.
@@ -13,7 +28,6 @@ run-name: "Test & Build: ${{ github.head_ref || github.ref_name }}"
 
 permissions:
   contents: read
-  packages: write
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
@@ -22,15 +36,48 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read  # dorny/paths-filter reads the PR's changed files
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@v10
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
-          enable-cache: true
+          ref: ${{ inputs.ref || github.ref }}
+          # Nothing here pushes to git; don't leave the token on disk.
+          persist-credentials: false
+
+      # Cache on trusted refs only: PR code must never be able to write a
+      # poisoned entry that a publishing run restores. The audit can't
+      # reason about the conditional, hence the inline ignore.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: ${{ github.event_name != 'pull_request' }} # zizmor: ignore[cache-poisoning]
 
       - name: Lint
         run: uv run ruff check aiopass
+
+      # PRs: the API gives every file the PR touches — no checkout depth
+      # games. In build.yml a pull_request event with action 'closed' can
+      # only be the Release workflow's call (its own trigger never fires
+      # for closed), so the filter is skipped there.
+      - name: Changed workflows?
+        id: filter
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d  # v4
+        with:
+          filters: |
+            audit:
+              - '.github/workflows/**'
+              - '.github/dependabot.yml'
+
+      # Release calls (trusted merged code) and manual runs audit
+      # unconditionally; pushes to master/tags too.
+      - name: Audit workflows and dependabot (zizmor)
+        if: >-
+          github.event_name != 'pull_request'
+          || github.event.action == 'closed'
+          || steps.filter.outputs.audit == 'true'
+        run: uv run zizmor --color never --no-progress .
 
       # The .mo catalogs are build artifacts, not committed: tests assert
       # French strings, so compile before running.
@@ -44,38 +91,53 @@ jobs:
     name: image
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write  # ghcr login + :pr-N / semver pushes
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # One metadata step for both modes. Ref-derived rules (branch, :pr-N,
+      # semver from a pushed v* tag, sha) produce nothing when the ref
+      # doesn't match them. Release calls run on the caller's ref, never on
+      # the pushed tag — there, semver rules take an explicit value= instead
+      # and everything ref-derived is disabled.
       - name: Docker metadata
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=sha
+            type=semver,pattern={{version}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=raw,value=latest,enable=${{ inputs.version != '' || startsWith(github.ref, 'refs/tags/v') }}
+            type=ref,event=branch,enable=${{ inputs.version == '' }}
+            type=ref,event=pr,enable=${{ inputs.version == '' }}
+            type=semver,pattern={{version}},enable=${{ inputs.version == '' }}
+            type=semver,pattern={{major}},enable=${{ inputs.version == '' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ inputs.version == '' }}
+            type=sha,enable=${{ inputs.version == '' }}
 
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
           # Forked PRs get a read-only token: build them, but only
-          # same-repo PRs publish their :pr-N image.
+          # same-repo PRs publish their :pr-N image. Release calls run on
+          # merged, trusted code and always push.
           push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
