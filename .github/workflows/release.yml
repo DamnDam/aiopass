@@ -124,8 +124,7 @@ jobs:
     with:
       ref: ${{ github.event.pull_request.merge_commit_sha }}
       version: ${{ needs.tag.outputs.version }}
-    secrets:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # ghcr login
+    # GITHUB_TOKEN flows into the called workflow automatically.
 
   publish:
     name: publish the release

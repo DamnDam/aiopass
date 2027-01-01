@@ -15,10 +15,6 @@ on:
         description: "Release version (X.Y.Z); when set, image tags are its semver + latest"
         type: string
         required: false
-    secrets:
-      GITHUB_TOKEN:
-        description: "Pushes the built image to ghcr.io"
-        required: true
   workflow_dispatch:
     inputs:
       version:

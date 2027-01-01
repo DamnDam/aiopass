@@ -40,5 +40,4 @@ jobs:
     # targets), and $/ startup-fails this repository's Actions as of
     # 2027-01-01.
     uses: ./.github/workflows/build.yml # zizmor: ignore[self-repository]
-    secrets:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # ghcr login
+    # GITHUB_TOKEN flows into the called workflow automatically.
