@@ -17,6 +17,15 @@ on:
 # known after the tag job runs).
 run-name: "Release: #${{ github.event.pull_request.number }}"
 
+# One run per PR and flow: pushes (synchronize) re-check and cancel their
+# stale check; the label switch and the merge-time release share the other
+# key and don't cancel the check runs.
+concurrency:
+  group: >-
+    release-${{ github.event.pull_request.number }}-${{
+      github.event.action == 'synchronize' && 'check' || 'switch' }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

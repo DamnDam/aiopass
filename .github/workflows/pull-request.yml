@@ -8,6 +8,11 @@ on:
 # The Actions UI run list: the PR number.
 run-name: "Pull request: #${{ github.event.pull_request.number }}"
 
+# One build per PR: a new push cancels the stale one.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
