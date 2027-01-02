@@ -1,7 +1,7 @@
 name: Build
 # Reusable build: tests first, then the image. Called by Pull request
-# (branch image) and Release (semver image); workflow_dispatch for manual
-# runs.
+# (:pr-N image, and the default-branch image on merge) and Release (semver
+# image); workflow_dispatch for manual runs.
 
 on:
   workflow_call:
@@ -14,17 +14,26 @@ on:
         description: "Release version (X.Y.Z); when set, image tags are its semver + latest"
         type: string
         required: false
+      branch:
+        description: "Branch tag to push (a merge into the default branch passes it)"
+        type: string
+        required: false
   workflow_dispatch:
     inputs:
       version:
         description: "Release version (X.Y.Z); when set, image tags are its semver + latest"
         type: string
         required: false
+      branch:
+        description: "Branch tag to push (e.g. re-push the default-branch tag by hand)"
+        type: string
+        required: false
 
 # The Actions UI run list: the release version for release calls, the
-# built ref otherwise.
+# branch tag for merge calls, the built ref otherwise.
 run-name: >-
-  Build: ${{ inputs.version && format('v{0}', inputs.version) || github.ref_name }}
+  Build: ${{ inputs.version && format('v{0}', inputs.version)
+  || inputs.branch || github.ref_name }}
 
 permissions:
   contents: read
@@ -58,7 +67,7 @@ jobs:
         run: uv run pytest -q
 
   image:
-    name: build ${{ inputs.version && format('v{0}', inputs.version) || format('#{0}', github.event.pull_request.number) || github.ref_name }}
+    name: build ${{ inputs.version && format('v{0}', inputs.version) || inputs.branch || format('#{0}', github.event.pull_request.number) || github.ref_name }}
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -79,7 +88,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # One metadata step for both modes. Ref-derived rules (branch, semver
+      # One metadata step for all modes. Ref-derived rules (branch, semver
       # from a pushed v* tag, sha) produce nothing when the ref doesn't
       # match them. Release calls run on the caller's ref, never on the
       # pushed tag — there, semver rules take an explicit value= instead
@@ -89,10 +98,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6
         with:
           images: ${{ env.IMAGE }}
-          # The called workflow inherits the caller's pull_request payload,
-          # so event=pr tags the PR's image in both modes.
+          # The called workflow inherits the caller's pull_request payload:
+          # event=pr would tag every mode's image :pr-N. Only PR builds may
+          # carry it — the PR-close prune deletes :pr-N versions, and that
+          # must never match a release or default-branch image.
           tags: |
-            type=ref,event=pr
+            type=ref,event=pr,enable=${{ inputs.version == '' && inputs.branch == '' }}
+            type=raw,value=${{ inputs.branch }},enable=${{ inputs.branch != '' }}
             type=semver,pattern={{version}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
             type=semver,pattern={{major}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
             type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
@@ -101,7 +113,7 @@ jobs:
             type=semver,pattern={{version}},enable=${{ inputs.version == '' }}
             type=semver,pattern={{major}},enable=${{ inputs.version == '' }}
             type=semver,pattern={{major}}.{{minor}},enable=${{ inputs.version == '' }}
-            type=sha,enable=${{ inputs.version == '' }}
+            type=sha,enable=${{ inputs.version == '' && inputs.branch == '' }}
 
       # Trusted triggers only (release calls and manual dispatch).
       - name: Build and push
@@ -115,8 +127,8 @@ jobs:
             GIT_SHA=${{ github.sha }}
             GIT_DATE=${{ github.event.head_commit.timestamp }}
           cache-from: type=gha
-          # Release calls run from a pull_request(closed) event: GitHub
-          # grants that call's token read-only cache access and the write
-          # attempt kills the build ("cache write denied"). PR and dispatch
-          # runs write normally.
-          cache-to: ${{ inputs.version == '' && 'type=gha,mode=max' || '' }}
+          # Calls from a pull_request(closed) event (release and merge
+          # calls) get a read-only cache token; a write attempt kills the
+          # build ("cache write denied"). PR and dispatch runs write
+          # normally.
+          cache-to: ${{ inputs.version == '' && inputs.branch == '' && 'type=gha,mode=max' || '' }}

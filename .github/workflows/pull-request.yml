@@ -1,14 +1,19 @@
 name: Pull request
 # Lint and audit the tree, then build the PR's image (:pr-N tag through
-# Build). Master merges get built here too — there are no push triggers.
+# Build). On close the :pr-N tag is pruned from the package; a merge into
+# the default branch also builds the merge commit and pushes the
+# default-branch tag (master) — there are no push triggers, so PR events
+# are the only path to a published master image outside the release flow.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
 # The Actions UI run list: the PR number.
 run-name: "Pull request: #${{ github.event.pull_request.number }}"
 
-# One build per PR: a new push cancels the stale one.
+# One run per PR: a new push — or the close itself — cancels the stale
+# one, so a :pr image push can't land after the prune below.
 concurrency:
   group: pull-request-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -19,6 +24,7 @@ permissions:
 jobs:
   lint:
     name: lint
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -36,18 +42,80 @@ jobs:
       - name: Audit workflows and dependabot (zizmor)
         run: uv run zizmor --color never --no-progress .
 
+  # One call, two modes. Ordinary runs (after a green lint) build the PR
+  # head as :pr-N. A merge into the default branch — this same job on the
+  # closed event, where lint is skipped — builds the merge commit and
+  # pushes the branch tag (master) instead; the Release workflow may
+  # additionally build the same commit under its semver tags. The status
+  # functions are load-bearing: a plain needs-gated job would skip when
+  # lint is skipped on closed runs, and always() alone would also run
+  # after a failed lint — !failure()/!cancelled() keep the fail-fast.
   build:
     name: test & build
     needs: lint
+    if: >-
+      !failure() && !cancelled() && (github.event.action != 'closed'
+      || (github.event.pull_request.merged == true
+      && github.event.pull_request.base.ref == github.event.repository.default_branch))
     permissions:
       contents: read
-      packages: write  # the called workflow's image job pushes :pr-N to ghcr
+      packages: write  # the called workflow's image job pushes :pr-N / the branch tag
     # Self-repository form: resolves to this repository at the exact
     # commit running (no checkout, no pin needed).
     uses: $/.github/workflows/build.yml
+    with:
+      # Empty inputs (ordinary runs): build.yml checks out the triggering
+      # ref and tags the image :pr-N. Merge runs: the merge commit and the
+      # branch tag — no :pr-N, no sha (the closed event's github.sha is
+      # the test-merge, not the real merge commit).
+      ref: >-
+        ${{
+        github.event.action == 'closed' && github.event.pull_request.merged == true
+        && github.event.pull_request.base.ref == github.event.repository.default_branch
+        && github.event.pull_request.merge_commit_sha || '' }}
+      branch: >-
+        ${{
+        github.event.action == 'closed' && github.event.pull_request.merged == true
+        && github.event.pull_request.base.ref == github.event.repository.default_branch
+        && github.event.repository.default_branch || '' }}
+
+  # Closed, merged or not: the :pr image has no reason to live on. The
+  # package versions tagged :pr-N are deleted outright — release and
+  # default-branch images are separate versions with other tags. Fork PRs
+  # skip the job: their read-only token never pushed an image to prune.
+  # (Same-repo-only for the same reason release.yml only tags same-repo
+  # PRs; a fork's token could not delete either.)
+  prune:
+    name: remove the :pr image tag
+    if: >-
+      github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write  # delete the :pr-N package versions via the API
+    steps:
+      - name: Delete the :pr-N package versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ github.event.repository.name }}
+          PR_TAG: pr-${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          ids="$(gh api --paginate "users/$OWNER/packages/container/$PACKAGE/versions" \
+            --jq ".[] | select((.metadata.container.tags // []) | index(\"$PR_TAG\")) | .id")"
+          if [ -z "$ids" ]; then
+            echo "nothing to prune: no versions tagged $PR_TAG"
+            exit 0
+          fi
+          for id in $ids; do
+            echo "deleting version $id (tagged $PR_TAG)"
+            gh api -X DELETE "users/$OWNER/packages/container/$PACKAGE/versions/$id"
+          done
 
   # The PR's headline check: green only once lint, tests and the image
-  # build have all passed — branch protection points here.
+  # build have all passed — branch protection points here. Closed runs
+  # skip lint, so this skips with it even when the merge build ran.
   pr-check:
     name: pr-check
     needs: [lint, build]
