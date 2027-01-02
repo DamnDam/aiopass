@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiopass"
-version = "0.4.1"
+version = "0.5.0"
 description = "A forward-auth-gated Quick Connect approval bridge for AIOStreams"
 requires-python = ">=3.12"
 dependencies = [
