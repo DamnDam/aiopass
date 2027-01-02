@@ -4,5 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 secrets/
+# migration bundles hold personal watch data; never commit them
+aiopass-migrate-*.json
 # gettext catalogs: compiled from the committed .po at build time
 aiopass/locales/**/*.mo
