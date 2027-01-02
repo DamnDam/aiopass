@@ -167,6 +167,34 @@ start without it.
 - Logs: `user`, `profile`, `result`, client IP — never the code, never the credential; uvicorn access logs are off so a crafted URL can't leak into them either.
 - Container: non-root (`65532`), read-only rootfs, dropped capabilities; dependencies are pinned by the committed `uv.lock` and installed `--frozen`.
 
+## Profile migration CLI
+
+`aiopass/migrate.py` is a small operator CLI that moves one AIOStreams
+profile's Jellyfin-side data — watch history (played titles and in-progress
+positions), favourites, ratings, playback and display preferences, and
+playlists — to another profile, optionally on another AIOStreams instance.
+It holds the same configuration credential as the container and signs in
+through the Jellyfin surface itself; no API key is needed.
+
+```sh
+uv run python -m aiopass.migrate export --url https://aio.example \
+    --credential-file secrets/aio_credential --profile Alice
+uv run python -m aiopass.migrate import --url https://aio2.example \
+    --credential-file secrets/aio2_credential --profile Bob \
+    aiopass-migrate-Alice-20270102-120000.json
+```
+
+`import` takes `--dry-run` (resolve and report, write nothing) and `--clear`
+(wipe the target profile's history first — destructive). Requests are paced
+(`--delay`, default 0.5 s) to stay under AIOStreams' per-IP rate limit, and
+writes are idempotent, so an interrupted import can be re-run; playlists are
+matched by name and replaced rather than duplicated.
+
+Fidelity follows the upstream's routes: a fully played title is stamped with
+the import time (only in-progress positions keep their original watch date),
+a play count above one normalises to one, and on a series a dislike is the
+drop. Profiles with a PIN are refused — this tool holds no PINs.
+
 ## Local development and tests
 
 ```sh
