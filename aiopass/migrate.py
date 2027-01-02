@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from tqdm import tqdm
 
 BUNDLE_SCHEMA = "aiopass.migrate/1"
 JELLYFIN = "/jellyfin"
@@ -70,6 +71,11 @@ class MigrateError(RuntimeError):
 
 def log(message: str) -> None:
     print(message, file=sys.stderr)
+
+
+def _bar(total: int | None, desc: str) -> tqdm:
+    """A progress bar on stderr; silent when not attached to a terminal."""
+    return tqdm(total=total, desc=desc, leave=True, disable=None)
 
 
 def _detail(response: httpx.Response) -> str:
@@ -244,34 +250,44 @@ def _read_history(up: Upstream) -> list[dict]:
     """The profile's raw watch rows; one page at a time, cursor-paged."""
     rows: list[dict] = []
     cursor: str | None = None
-    page = 0
-    while True:
-        params: dict[str, str | int] = {"userId": up.user_id, "limit": HISTORY_PAGE}
-        if cursor:
-            params["cursor"] = cursor
-        data = up.get_json(f"{JELLYFIN}/AIOStreams/History", params=params)
-        fresh = [row for row in data.get("items") or [] if isinstance(row, dict)]
-        rows.extend(fresh)
-        page += 1
-        log(f"history: {len(rows)} rows (page {page})")
-        cursor = data.get("cursor")
-        if not cursor or not fresh:
-            break
+    bar = _bar(None, "history rows")
+    try:
+        while True:
+            params: dict[str, str | int] = {
+                "userId": up.user_id,
+                "limit": HISTORY_PAGE,
+            }
+            if cursor:
+                params["cursor"] = cursor
+            data = up.get_json(f"{JELLYFIN}/AIOStreams/History", params=params)
+            fresh = [
+                row for row in data.get("items") or [] if isinstance(row, dict)
+            ]
+            rows.extend(fresh)
+            bar.update(len(fresh))
+            cursor = data.get("cursor")
+            if not cursor or not fresh:
+                break
+    finally:
+        bar.close()
     return rows
 
 
 def _read_ratings(up: Upstream, ids: list[str]) -> dict[str, dict]:
     """Rating and Likes per item id; the watch rows do not carry them."""
     out: dict[str, dict] = {}
+    bar = _bar(len(ids), "user data")
     for start in range(0, len(ids), IDS_BATCH):
         chunk = ids[start : start + IDS_BATCH]
         data = up.get_json(
             f"{JELLYFIN}/Users/{up.user_id}/Items", params={"Ids": ",".join(chunk)}
         )
+        bar.update(len(chunk))
         for item in data.get("Items") or []:
             if isinstance(item, dict) and isinstance(item.get("Id"), str):
                 userdata = item.get("UserData")
                 out[item["Id"]] = userdata if isinstance(userdata, dict) else {}
+    bar.close()
     return out
 
 
@@ -296,6 +312,7 @@ def _read_favorites(up: Upstream) -> list[dict]:
     profile never watched would be lost without this sweep. The upstream
     caps its favorites listing at 500 rows.
     """
+    bar = _paged_progress("favourites")
     return _paged_list(
         up,
         f"{JELLYFIN}/Users/{up.user_id}/Items",
@@ -304,6 +321,7 @@ def _read_favorites(up: Upstream) -> list[dict]:
             "Recursive": "true",
             "IncludeItemTypes": "Movie,Series,Episode",
         },
+        bar=bar,
     )
 
 
@@ -312,8 +330,10 @@ def _read_playlists(up: Upstream) -> list[dict]:
         f"{JELLYFIN}/Users/{up.user_id}/Items", params={"IncludeItemTypes": "Playlist"}
     )
     listings = [entry for entry in data.get("Items") or [] if isinstance(entry, dict)]
+    bar = _bar(len(listings), "playlists")
     out: list[dict] = []
     for listing in listings:
+        bar.update(1)
         playlist_id = listing.get("Id")
         if not isinstance(playlist_id, str) or not playlist_id:
             continue
@@ -329,6 +349,7 @@ def _read_playlists(up: Upstream) -> list[dict]:
             if isinstance(entry, dict)
         ]
         out.append({"name": str(listing.get("Name") or ""), "entries": entries})
+    bar.close()
     return out
 
 
@@ -522,16 +543,33 @@ class Resolver:
         return None
 
 
-def _paged_list(up: Upstream, path: str, params: dict) -> list[dict]:
+def _paged_progress(desc: str) -> tqdm:
+    """A bar for an unknown-size paged listing; closed by _paged_list."""
+    return _bar(None, desc)
+
+
+def _paged_list(
+    up: Upstream, path: str, params: dict, *, bar: tqdm | None = None
+) -> list[dict]:
     out: list[dict] = []
     start = 0
-    while True:
-        data = up.get_json(path, params={**params, "StartIndex": start, "Limit": LIST_PAGE})
-        fresh = [entry for entry in data.get("Items") or [] if isinstance(entry, dict)]
-        out.extend(fresh)
-        if len(fresh) < LIST_PAGE:
-            break
-        start += LIST_PAGE
+    try:
+        while True:
+            data = up.get_json(
+                path, params={**params, "StartIndex": start, "Limit": LIST_PAGE}
+            )
+            fresh = [
+                entry for entry in data.get("Items") or [] if isinstance(entry, dict)
+            ]
+            out.extend(fresh)
+            if bar is not None:
+                bar.update(len(fresh))
+            if len(fresh) < LIST_PAGE:
+                break
+            start += LIST_PAGE
+    finally:
+        if bar is not None:
+            bar.close()
     return out
 
 
@@ -648,10 +686,12 @@ def _apply_rows(
     stats: Counter,
     unmatched: list[str],
     dry_run: bool,
+    bar: tqdm,
 ) -> None:
     for entry in bundle.get("items") or []:
         if not isinstance(entry, dict):
             continue
+        bar.update(1)
         kind = entry.get("kind")
         if kind not in ("movie", "series", "episode"):
             stats["skipped_kind"] += 1
@@ -667,7 +707,7 @@ def _apply_rows(
             continue
         if dry_run:
             stats["planned"] += 1
-            log(f"(dry run) would mark {item_id}: {body}")
+            bar.write(f"(dry run) would mark {item_id}: {body}")
             continue
         up.post(f"{JELLYFIN}/Users/{up.user_id}/Items/{item_id}/UserData", body=body)
         stats["applied"] += 1
@@ -680,6 +720,7 @@ def _apply_playlists(
     stats: Counter,
     unmatched: list[str],
     dry_run: bool,
+    bar: tqdm,
 ) -> None:
     playlists = bundle.get("playlists")
     if not isinstance(playlists, list) or not playlists:
@@ -700,6 +741,7 @@ def _apply_playlists(
     for playlist in playlists:
         if not isinstance(playlist, dict):
             continue
+        bar.update(1)
         name = str(playlist.get("name") or "").strip()
         entries = playlist.get("entries")
         if not name or not isinstance(entries, list):
@@ -722,7 +764,7 @@ def _apply_playlists(
             continue
         if dry_run:
             stats["playlists_planned"] += 1
-            log(f"(dry run) would fill playlist {name!r} with {len(ids)} titles")
+            bar.write(f"(dry run) would fill playlist {name!r} with {len(ids)} titles")
             continue
         target = existing.get(name)
         if target:
@@ -744,8 +786,16 @@ def apply_bundle(
         stats["cleared"] = 1
     resolver = Resolver(up, bundle.get("source", {}).get("uuid", "") == up.uuid)
     _apply_preferences(up, bundle, stats, dry_run)
-    _apply_rows(up, bundle, resolver, stats, unmatched, dry_run)
-    _apply_playlists(up, bundle, resolver, stats, unmatched, dry_run)
+    rows_bar = _bar(len(bundle.get("items") or []), "import rows")
+    try:
+        _apply_rows(up, bundle, resolver, stats, unmatched, dry_run, rows_bar)
+    finally:
+        rows_bar.close()
+    playlist_bar = _bar(len(bundle.get("playlists") or []), "playlists")
+    try:
+        _apply_playlists(up, bundle, resolver, stats, unmatched, dry_run, playlist_bar)
+    finally:
+        playlist_bar.close()
 
     applied = stats["applied"]
     print(

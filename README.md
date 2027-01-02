@@ -185,10 +185,11 @@ uv run python -m aiopass.migrate import --url https://aio2.example \
 ```
 
 `import` takes `--dry-run` (resolve and report, write nothing) and `--clear`
-(wipe the target profile's history first — destructive). Requests are paced
-(`--delay`, default 0.5 s) to stay under AIOStreams' per-IP rate limit, and
-writes are idempotent, so an interrupted import can be re-run; playlists are
-matched by name and replaced rather than duplicated.
+(wipe the target profile's history first — destructive). Every phase shows a
+progress bar with a rate and estimate (silent when not on a terminal).
+Requests are paced (`--delay`, default 0.5 s) to stay under AIOStreams'
+per-IP rate limit, and writes are idempotent, so an interrupted import can
+be re-run; playlists are matched by name and replaced rather than duplicated.
 
 Fidelity follows the upstream's routes: a fully played title is stamped with
 the import time (only in-progress positions keep their original watch date),
