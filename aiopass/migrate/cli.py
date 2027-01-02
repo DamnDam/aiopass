@@ -135,7 +135,7 @@ def _clear_command(args: argparse.Namespace, credential: str) -> int:
     up = Upstream(args.url, credential, args.profile, args.delay)
     try:
         log(f"clearing {up.profile or 'the owner'} ({up.user_name or 'unknown name'})")
-        return _clear_profile(up, dry_run=args.dry_run)
+        return 1 if _clear_profile(up, dry_run=args.dry_run) else 0
     finally:
         up.close()
 

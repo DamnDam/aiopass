@@ -73,14 +73,16 @@ def _rated(userdata: Any) -> bool:
 
 
 def _clear_profile(up: Upstream, *, dry_run: bool) -> int:
-    """Wipes the profile's Jellyfin-side data; returns 1 on failed writes.
+    """Wipes the profile's Jellyfin-side data; returns the failed-write count.
 
     History, favourites, ratings and drops, playlists, and the stored
-    preferences all go. The surface has no listing of ratings, so rated
-    titles are found among the watched rows and the favourites — a rating
-    on a title that is neither survives, as it does for exports. The
-    history clear runs last, so the tags it keeps are gone first and its
-    rows delete outright instead of lingering as unwatched shells.
+    preferences all go. Display preferences reset under the `emby` client
+    key, the one `export` defaults to; another client key's survive.
+    The surface has no listing of ratings, so rated titles are found
+    among the watched rows and the favourites — a rating on a title that
+    is neither survives, as it does for exports. The history clear runs
+    last, so the tags it keeps are gone first and its rows delete
+    outright instead of lingering as unwatched shells.
     """
     stats: Counter = Counter()
     rows = _read_history(up)
@@ -170,5 +172,5 @@ def _clear_profile(up: Upstream, *, dry_run: bool) -> int:
         f"favourites, {stats['ratings']} ratings, {stats['playlists']} "
         f"playlists, and the stored preferences; {stats['failed']} failed"
     )
-    return 1 if stats["failed"] else 0
+    return stats["failed"]
 

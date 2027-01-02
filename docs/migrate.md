@@ -31,6 +31,10 @@ upstream stamps watch state its own way:
   exposes a rating or a drop on a title with no watch activity and no
   favourite row: such a title stays out of a bundle, and survives a `clear`.
 - **PIN-locked profiles** are refused — the tool holds no PINs.
+- **Display preferences**: `clear` resets the `emby` client key's display
+  preferences (the one `--prefs-client` defaults to) and the stored user
+  configuration as a whole; display preferences kept for another client
+  key survive.
 
 ## Command reference
 

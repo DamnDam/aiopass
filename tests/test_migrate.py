@@ -216,9 +216,19 @@ def test_clear_wipes_everything_without_a_bundle(server: str, tmp_path: Path) ->
         )
         == 0
     )
-    # Nothing watched, in progress, favourited or rated survives.
-    assert all(
-        not row["played"] and row["positionMs"] == 0 for row in stub.ROWS["bob"]
+    # Only the unwatched series shell survives; the watched movie and
+    # episode rows were deleted outright, as upstream deletes them.
+    assert [row["item"]["Id"] for row in stub.ROWS["bob"]] == [stub.SERIES_ID]
+    shell = stub.ROWS["bob"][0]
+    assert (
+        shell["played"] is False
+        and shell["playCount"] == 0
+        and shell["positionMs"] == 0
+        and shell["lastPlayedAt"] is None
+        and shell["favorite"] is False
+        and shell["rating"] is None
+        and shell["likes"] is None
+        and shell["dropped"] is False
     )
     assert stub.FAVORITES["bob"] == []
     assert stub.RATINGS["bob"] == {}
