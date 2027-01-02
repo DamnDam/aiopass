@@ -848,6 +848,31 @@ async def test_env_change_releases_stale_seed_mapping(make_app, tmp_path):
         assert "<td>ada</td>" in locked.text and "<td>Samantha</td>" in locked.text
 
 
+async def test_empty_env_releases_all_seed_mappings(make_app, tmp_path):
+    """Restarting with PROFILE_MAP empty releases every seeded row: each
+    removal is accepted and the table ends up empty."""
+    db = str(tmp_path / "mapping.db")
+    app, _ = make_app(mapping_path=db)  # BASE_ENV seeds alice=Alice, ada=Samantha
+    app, _ = make_app({"PROFILE_MAP": ""}, mapping_path=db)
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        view = await client.get("/profiles", headers=damien)
+        assert "<td>alice</td>" in view.text and "<td>ada</td>" in view.text
+        token = client.cookies.get("aiopass.csrf")
+        assert token
+        for user in ("alice", "ada"):
+            removed = await client.post(
+                "/profiles/remove",
+                headers=damien,
+                data={"user": user, "csrf": token},
+                follow_redirects=False,
+            )
+            assert removed.status_code == 303
+        clean = await client.get("/profiles", headers=damien)
+        assert re.search(r"<td>\s*alice\s*</td>", clean.text) is None
+        assert re.search(r"<td>\s*ada\s*</td>", clean.text) is None
+
+
 async def test_operator_without_profile_lands_on_operator_tab(make_app):
     """No redirect for profile-less operators — no nag card for them."""
     app, _ = make_app({"PROFILE_MAP": ""})

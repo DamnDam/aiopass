@@ -145,7 +145,9 @@ class MappingStore:
         automatched mapping made in the UI survives a changed PROFILE_MAP.
         Re-seeding updates the profile but keeps the row's configuration.
         Seeded rows the env no longer names are released: they stay mapped
-        but report manual, so the Profiles tab can remove them."""
+        but report manual, so the Profiles tab can remove them. Keying is
+        exact-case: a changed case in PROFILE_MAP seeds a second row and
+        releases the old spelling."""
         for user, profile in pairs.items():
             row = self._db.execute(
                 "SELECT profile, source, config FROM mappings WHERE user = ?", (user,)
@@ -154,18 +156,18 @@ class MappingStore:
                 self.set(user, profile, "seed")
             elif row[1] == "seed" and row[0] != profile:
                 self.set(user, profile, "seed", row[2])
-        # Dropped seeds: keep the mapping, unlock UI deletion.
-        now = int(time.time())
+        # Dropped seeds: keep the mapping, unlock UI deletion. updated_at is
+        # untouched: a release is a restart, not an operator edit.
         if pairs:
             placeholders = ",".join("?" for _ in pairs)
             self._db.execute(
-                "UPDATE mappings SET source = 'manual', updated_at = ?"
-                f" WHERE source = 'seed' AND user NOT IN ({placeholders})",
-                (now, *pairs),
+                "UPDATE mappings SET source = 'manual' WHERE source = 'seed'"
+                f" AND user NOT IN ({placeholders})",
+                tuple(pairs),
             )
         else:
             self._db.execute(
-                "UPDATE mappings SET source = 'manual', updated_at = ?", (now,)
+                "UPDATE mappings SET source = 'manual' WHERE source = 'seed'"
             )
         self._db.commit()
 
