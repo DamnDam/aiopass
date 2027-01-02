@@ -13,6 +13,8 @@ import pytest
 import uvicorn
 
 from aiopass import migrate
+from aiopass.migrate import apply, clear, client, export
+from aiopass.migrate.bundle import BUNDLE_SCHEMA
 from tests import stub_jellyfin as stub
 
 CREDENTIAL = f"{stub.UUID}:{stub.PASSWORD}"
@@ -67,7 +69,7 @@ def test_export_captures_rows_ratings_preferences_and_playlist(
     server: str, tmp_path: Path
 ) -> None:
     bundle = _bundle(server, tmp_path)
-    assert bundle["schema"] == migrate.BUNDLE_SCHEMA
+    assert bundle["schema"] == BUNDLE_SCHEMA
     assert bundle["source"]["profile"] == "alice"
     # The history listing carries played and in-progress rows only; the
     # favorite-only series has no watch row, so its itemKey is None.
@@ -221,7 +223,7 @@ def test_clear_wipes_everything_without_a_bundle(server: str, tmp_path: Path) ->
     assert stub.FAVORITES["bob"] == []
     assert stub.RATINGS["bob"] == {}
     assert stub.PLAYLISTS["bob"] == []
-    assert stub.CONFIGS["bob"] == migrate._DEFAULT_CONFIGURATION
+    assert stub.CONFIGS["bob"] == clear._DEFAULT_CONFIGURATION
     assert stub.DISPLAY["bob"]["emby"] == {}
     assert stub.CALLS == []
 
@@ -511,7 +513,7 @@ def test_history_cursor_that_never_advances_stops() -> None:
                 "cursor": "same-cursor",
             }
 
-    rows = migrate._read_history(FakeUp())  # type: ignore[arg-type]
+    rows = export._read_history(FakeUp())  # type: ignore[arg-type]
     # Two pages, then the second identical cursor stops the loop.
     assert len(rows) == 2
     assert FakeUp.calls == 2
@@ -520,13 +522,13 @@ def test_history_cursor_that_never_advances_stops() -> None:
 def test_backoff_honours_retry_after_or_the_limiter_window() -> None:
     import httpx
 
-    up = migrate.Upstream.__new__(migrate.Upstream)  # no network needed
+    up = client.Upstream.__new__(client.Upstream)  # no network needed
     retry = httpx.Response(429, headers={"Retry-After": "7"})
     assert up._backoff(retry) == 7.0
-    assert up._backoff(httpx.Response(429)) == migrate.RATE_LIMIT_WINDOW + 0.5
+    assert up._backoff(httpx.Response(429)) == client.RATE_LIMIT_WINDOW + 0.5
     assert (
         up._backoff(httpx.Response(429, headers={"Retry-After": "soon"}))
-        == migrate.RATE_LIMIT_WINDOW + 0.5
+        == client.RATE_LIMIT_WINDOW + 0.5
     )
 
 
@@ -539,7 +541,7 @@ def test_match_matches_provider_ids_case_insensitively() -> None:
         }
     ]
     assert (
-        migrate._match(candidates, "Wrong Name", {"Imdb": "tt0000001"})
+        apply._match(candidates, "Wrong Name", {"Imdb": "tt0000001"})
         == stub.MOVIE_ID
     )
 
@@ -549,7 +551,7 @@ def test_same_instance_compares_uuid_case_insensitively() -> None:
         uuid = "11111111-2222-3333-4444-555555555555"
 
     bundle = {"source": {"uuid": "11111111-2222-3333-4444-555555555555".upper()}}
-    assert migrate._same_instance(bundle, FakeUp()) is True
+    assert apply._same_instance(bundle, FakeUp()) is True
 
 
 def test_bad_credential_fails(server: str, tmp_path: Path) -> None:

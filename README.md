@@ -169,7 +169,7 @@ start without it.
 
 ## Profile migration CLI
 
-`aiopass/migrate.py` is a small operator CLI that moves one AIOStreams
+`aiopass/migrate/` is a small operator CLI that moves one AIOStreams
 profile's Jellyfin-side data — watch history (played titles and in-progress
 positions), favourites, ratings, playback and display preferences, and
 playlists — to another profile, optionally on another AIOStreams instance.
