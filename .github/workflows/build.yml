@@ -102,6 +102,12 @@ jobs:
           # event=pr would tag every mode's image :pr-N. Only PR builds may
           # carry it — the PR-close prune deletes :pr-N versions, and that
           # must never match a release or default-branch image.
+          #
+          # The sha rule is the last fallback only: it fires when no other
+          # rule can — the ref is neither refs/pull (pr rule), refs/heads
+          # (branch rule) nor refs/tags (semver rules), and no version or
+          # branch input — so the push never runs tagless. Every real
+          # trigger path is covered by the rules above.
           tags: |
             type=ref,event=pr,enable=${{ inputs.version == '' && inputs.branch == '' }}
             type=raw,value=${{ inputs.branch }},enable=${{ inputs.branch != '' }}
@@ -113,7 +119,7 @@ jobs:
             type=semver,pattern={{version}},enable=${{ inputs.version == '' }}
             type=semver,pattern={{major}},enable=${{ inputs.version == '' }}
             type=semver,pattern={{major}}.{{minor}},enable=${{ inputs.version == '' }}
-            type=sha,enable=${{ inputs.version == '' && inputs.branch == '' }}
+            type=sha,enable=${{ inputs.version == '' && inputs.branch == '' && !startsWith(github.ref, 'refs/pull/') && !startsWith(github.ref, 'refs/heads/') && !startsWith(github.ref, 'refs/tags/') }}
 
       # Trusted triggers only (release calls and manual dispatch).
       - name: Build and push

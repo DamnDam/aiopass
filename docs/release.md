@@ -78,9 +78,9 @@ branch does nothing at merge time.
 |---|---|
 | release merge | `0.5.0`, `0.5`, `0`, `latest` |
 | merge into `master` without the label | `master` |
-| PR build | `pr-N`, `sha-…` |
+| PR build | `pr-N` |
 | PR close | the `pr-N` versions are deleted |
-| manual dispatch of Build | branch / `sha` / semver-derived, depending on the ref |
+| manual dispatch of Build | branch or semver-derived, depending on the ref; `sha-…` only when no other rule applies |
 
 `latest` and the major tag move with every release; users pin `:0.2` for
 the minor or `:0.2.0` exactly (`compose.yaml` ships with `:0`). A merge
