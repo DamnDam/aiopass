@@ -14,7 +14,8 @@ FROM python:3.14-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \
-    UV_PROJECT_ENVIRONMENT=/app/.venv
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    PATH="/app/.venv/bin:${PATH}"
 
 WORKDIR /app
 
@@ -22,9 +23,11 @@ WORKDIR /app
 # reproducibility contract, not the uv build.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# Locked, exact install; lock file changes are the only cache-busting input.
+# Locked, exact install of the dependencies; lock file changes are the only
+# cache-busting input. The project itself is not installable yet — uv needs
+# its source on disk to build the editable install, so it comes below.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev --no-install-project
 
 # Build identity, shown in the page footer (docker build --build-arg).
 ARG GIT_SHA=dev
@@ -35,6 +38,10 @@ ENV AIOPASS_BUILD_SHA=${GIT_SHA} \
 COPY aiopass/ ./aiopass/
 # Compiled catalogs enter the image here (fresh from the catalog stage).
 COPY --from=catalog /build/locales ./aiopass/locales/
+# Install the project itself, editable: the image keeps reading the copied
+# source (and its freshly compiled catalogs), and the venv gains the
+# aiopass-migrate console script next to uvicorn.
+RUN uv sync --frozen --no-dev
 
 # /data holds the audit trail when a volume or tmpfs is mounted on it.
 RUN mkdir /data && chown 65532:65532 /data
