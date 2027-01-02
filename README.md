@@ -272,3 +272,8 @@ the tests needs one
 The release process and CI workflows (label-gated releases, the reusable
 build, PR checks, Dependabot) are documented in
 [`docs/release.md`](docs/release.md).
+
+## License
+
+The project is licensed under the GNU Affero General Public License
+v3.0 or later; the full text is in [`LICENSE`](LICENSE).
