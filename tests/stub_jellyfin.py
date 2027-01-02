@@ -302,6 +302,36 @@ async def history(request: Request) -> JSONResponse:
     return JSONResponse({"items": page, "cursor": encoded})
 
 
+@app.post("/jellyfin/AIOStreams/History/Clear")
+async def clear_history(request: Request) -> JSONResponse:
+    profile = _guard(request)
+    if (await request.json()).get("userId") != _own_uid(profile):
+        return JSONResponse({"Message": "User not found"}, status_code=404)
+    # As upstream's clearPlayback: rows that carry nothing but watch
+    # state are deleted, the rest survive as unwatched shells.
+    survivors: list[dict] = []
+    cleared = 0
+    for row in ROWS[profile]:
+        watched = row["played"] or row["positionMs"] > 0 or row["playCount"] > 0
+        if not watched:
+            survivors.append(row)
+            continue
+        cleared += 1
+        if (
+            row.get("favorite")
+            or row.get("dropped")
+            or row.get("rating") is not None
+            or row.get("likes") is not None
+        ):
+            row["played"] = False
+            row["playCount"] = 0
+            row["positionMs"] = 0
+            row["lastPlayedAt"] = None
+            survivors.append(row)
+    ROWS[profile] = survivors
+    return JSONResponse({"cleared": cleared})
+
+
 def _page(params, items: list[dict]) -> dict:
     start = int(params.get("StartIndex") or 0)
     limit = int(params.get("Limit") or 100)
@@ -504,11 +534,18 @@ async def set_userdata(uid: str, item_id: str, request: Request) -> JSONResponse
         row["favorite"] = True
         if item_id not in FAVORITES[profile]:
             FAVORITES[profile].append(item_id)
+    # The stored view the Ids fetches serve, as upstream's listings do:
+    # a numeric rating replaces a like, and a series drop reads as false.
     if isinstance(body.get("Rating"), (int, float)):
         row["rating"] = body["Rating"]
         row["likes"] = None
+        view = RATINGS[profile].setdefault(item_id, {})
+        view["Rating"] = body["Rating"]
+        view.pop("Likes", None)
     elif isinstance(body.get("Likes"), bool):
         row["likes"] = body["Likes"]
+        view = RATINGS[profile].setdefault(item_id, {})
+        view["Likes"] = body["Likes"]
         # A series dislike is the drop, as upstream models it.
         if lib_type == "Series" and body["Likes"] is False:
             row["dropped"] = True
@@ -524,3 +561,49 @@ async def set_userdata(uid: str, item_id: str, request: Request) -> JSONResponse
         except (TypeError, ValueError):
             row["lastPlayedAt"] = NOW_MS
     return JSONResponse({})
+
+
+@app.delete("/jellyfin/Users/{uid}/FavoriteItems/{item_id}")
+async def unfavorite(uid: str, item_id: str, request: Request) -> JSONResponse:
+    profile = _guard(request)
+    if uid != _own_uid(profile):
+        return JSONResponse({"Message": "User not found"}, status_code=404)
+    if item_id in FAVORITES[profile]:
+        FAVORITES[profile].remove(item_id)
+    row = next(
+        (r for r in ROWS[profile] if (r.get("item") or {}).get("Id") == item_id),
+        None,
+    )
+    if row is not None:
+        row["favorite"] = False
+    return JSONResponse({"IsFavorite": False})
+
+
+@app.delete("/jellyfin/Users/{uid}/Items/{item_id}/Rating")
+async def clear_rating(uid: str, item_id: str, request: Request) -> JSONResponse:
+    profile = _guard(request)
+    if uid != _own_uid(profile):
+        return JSONResponse({"Message": "User not found"}, status_code=404)
+    RATINGS[profile].pop(item_id, None)
+    row = next(
+        (r for r in ROWS[profile] if (r.get("item") or {}).get("Id") == item_id),
+        None,
+    )
+    if row is not None:
+        row["rating"] = None
+        row["likes"] = None
+        # Clearing the rating un-drops a series, as upstream does.
+        row["dropped"] = False
+    return JSONResponse({})
+
+
+@app.delete("/jellyfin/Items/{item_id}")
+async def delete_item(item_id: str, request: Request) -> Response:
+    profile = _guard(request)
+    playlist = next(
+        (pl for pl in PLAYLISTS[profile] if pl["id"] == item_id), None
+    )
+    if playlist is None:
+        return JSONResponse({"Message": "Item not found"}, status_code=404)
+    PLAYLISTS[profile].remove(playlist)
+    return Response(status_code=204)

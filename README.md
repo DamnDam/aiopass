@@ -8,32 +8,16 @@ Access is gated by **forward auth** on your reverse proxy: AIOPass only serves u
 
 ![AIOPass home page](docs/screenshot.png)
 
-- **Home** — the profile the visitor's devices will get (unmapped users get a warning), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app**, and the Jellyfin-compatible alternatives.
-- **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile.
-- **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. The code is never recorded.
-- **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown, pick each user's configuration). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
-- **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note, per configuration), the **Configurations** card (named AIOStreams instances users can be mapped to), status, and logs.
+## Features
 
-## Multiple AIOStreams configurations
-
-The env-defined instance (`AIO_URL` + `AIO_CREDENTIAL`) is always the
-**default** configuration. On the Operator tab's **Configurations** card the
-operator can add more, each with a name, its own URL (blank: the default
-instance's) and its own `uuid:password` — the credential is validated
-against the instance before it is stored and never shown again. On the
-Profiles tab every user mapping also names a configuration, so a user's
-landing page, device sessions and Quick Connect approvals all happen
-against *their* instance/profile. Configurations still in use by a mapping
-can't be removed until their users are remapped. Named configurations live
-in `/data/configs.db` on the same volume.
-
-Operators get a "Viewing configuration" dropdown in the sidebar
-(Home/Devices/Activity/Operator; the choice persists in a cookie): view-only —
-the cards follow it, each user's stored mapping and pages stay on their own
-configuration. An approval submitted while another configuration is viewed
-targets that configuration (its profiles fill the target dropdown); otherwise
-the operator's own mapping decides. In the sidebar the operator pages are
-grouped under their own **Admin** section.
+- 🔐 **Forward-auth gating** — AIOPass answers only users your reverse proxy's forward auth asserts (identity header naming a user in `ALLOWED_GROUP`), else 403; no separate login, and nothing to leak.
+- 🏠 **Home** — the profile the visitor's devices will get (unmapped users get a warning), the Quick Connect form (the operator may pick a target profile), links to the AIOStreams apps, the **server address to enter in the app**, and the Jellyfin-compatible alternatives.
+- 📺 **Devices** — that user's active device sessions (app, device, last active, now playing), filtered to their profile.
+- 📋 **Activity** — the audit trail of approval attempts (approved, invalid code, PIN-protected, rate-limited, …). Users see only their own attempts; the operator sees everyone's, with IP addresses. The code is never recorded.
+- 🗂️ **Profiles** (operator) — the persisted user ↔ profile mapping: edit it there (add, remove, map an unmatched user from a dropdown, pick each user's configuration). `PROFILE_MAP` only seeds it; a first login matching a profile name (any letter case) is mapped automatically.
+- 🛠️ **Operator** (operator) — displays configuration issues (rejected credential, unreachable instance, missing API key — each with its resolution note, per configuration), the **Configurations** card, status, and logs.
+- 🧩 **Several AIOStreams instances** — map users to any of a number of named configurations, each with its own URL and credential: [docs/configurations.md](docs/configurations.md).
+- 🚚 **Profile migration** — move a profile's watch history, favourites, ratings, playlists and preferences to another profile or another instance: [docs/migrate.md](docs/migrate.md).
 
 ## How it works
 
@@ -167,103 +151,7 @@ start without it.
 - Logs: `user`, `profile`, `result`, client IP — never the code, never the credential; uvicorn access logs are off so a crafted URL can't leak into them either.
 - Container: non-root (`65532`), read-only rootfs, dropped capabilities; dependencies are pinned by the committed `uv.lock` and installed `--frozen`.
 
-## Profile migration CLI
+## License
 
-`aiopass/migrate.py` is a small operator CLI that moves one AIOStreams
-profile's Jellyfin-side data — watch history (played titles and in-progress
-positions), favourites, ratings, playback and display preferences, and
-playlists — to another profile, optionally on another AIOStreams instance.
-It holds the same configuration credential as the container and signs in
-through the Jellyfin surface itself; no API key is needed.
-
-```sh
-uv run aiopass-migrate export --url https://aio.example \
-    --credential-file secrets/aio_credential --profile Alice
-uv run aiopass-migrate import --url https://aio2.example \
-    --credential-file secrets/aio2_credential --profile Bob \
-    aiopass-migrate-Alice-20270102-120000.json
-```
-
-`aiopass-migrate` is the console script pyproject installs (`python -m
-aiopass.migrate` is the same tool). From a built Docker image, override the
-web-server command — the image's default CMD only runs uvicorn. The image
-runs as uid 65532, so matching the host's uid keeps the bind mounts
-writable; the bundle must go through one, because anything left in the
-container dies with it:
-
-```sh
-# export: secrets/ mounted read-only, bundle written next to the compose file
-docker run --rm --user "$(id -u):$(id -g)" \
-    -v "$PWD/secrets:/secrets:ro" -v "$PWD:/w" \
-    ghcr.io/damndam/aiopass:0 \
-    aiopass-migrate export --url https://aio.example \
-    --credential-file /secrets/aio_credential --profile Alice \
-    --out /w/aiopass-migrate-Alice.json
-
-# import: the exported bundle read from the same mount
-docker run --rm --user "$(id -u):$(id -g)" \
-    -v "$PWD/secrets:/secrets:ro" -v "$PWD:/w" \
-    ghcr.io/damndam/aiopass:0 \
-    aiopass-migrate import --url https://aio2.example \
-    --credential-file /secrets/aio2_credential --profile Bob \
-    /w/aiopass-migrate-Alice.json
-```
-
-`import` takes `--dry-run` (resolve and report, write nothing) and `--clear`
-(wipe the target profile's history first — destructive). Every phase shows a
-progress bar with a rate and estimate (silent when not on a terminal).
-Requests are paced (`--delay`, default 0.5 s) to stay under AIOStreams'
-per-IP rate limit, and writes are idempotent, so an interrupted import can
-be re-run; playlists are matched by name and replaced rather than duplicated.
-
-Fidelity follows the upstream's routes: a fully played title is stamped with
-the import time (only in-progress positions keep their original watch date),
-a play count above one normalises to one, and on a series a dislike is the
-drop. Favourites are read from their own listing (the history listing only
-carries played or in-progress rows; the favourites listing caps at 500), so
-favourites with no watch activity export too. A series dropped without any
-watch activity is the one shape no listing exposes, so it stays out of the
-bundle. Profiles with a PIN are refused — this tool holds no PINs.
-
-## Local development and tests
-
-```sh
-uv sync                                          # .venv from uv.lock, project installed editable, dev tools included
-uv run pytest -q                                 # behavioural tests, stubbed upstream
-uv run python -m tests.stub_upstream             # fake AIOStreams on :9001 (code 111111 approves)
-AIO_URL=http://127.0.0.1:9001 AIO_CREDENTIAL=u:p \
-ALLOWED_GROUP=family TRUSTED_PROXY_CIDR=127.0.0.0/8 \
-uv run uvicorn aiopass.app:app --port 8080
-```
-
-`compose.dev.yaml` builds the image from source for container-level testing.
-
-## UI languages
-
-The interface is translated with gettext. English is the source language;
-French ships in `aiopass/locales/fr`. Pick a fixed language with
-`AIOPASS_UI_LANG=fr`, or keep `auto` so every browser gets its own
-language (falling back to English).
-
-To add a language: extract the strings and start a new catalog from the
-template (Babel is in the dev dependencies):
-
-```sh
-uv run pybabel extract -F babel.cfg --project=aiopass -o aiopass/locales/messages.pot .
-uv run pybabel init -D messages -i aiopass/locales/messages.pot -d aiopass/locales -l de
-# fill aiopass/locales/de/LC_MESSAGES/messages.po
-uv run pybabel compile -D messages -d aiopass/locales
-```
-
-After UI changes, re-extract (`pybabel extract` + `pybabel update -D
-messages -i aiopass/locales/messages.pot -d aiopass/locales`). The compiled
-`.mo` files are not committed — they are build artifacts: the Docker build
-compiles them from the committed `.po` files in a build stage, and running
-the tests needs one
-`uv run pybabel compile -D messages -d aiopass/locales` first.
-
-## Maintainers
-
-The release process and CI workflows (label-gated releases, the reusable
-build, PR checks, Dependabot) are documented in
-[`docs/release.md`](docs/release.md).
+The project is licensed under the GNU Affero General Public License
+v3.0 or later; the full text is in [`LICENSE`](LICENSE).

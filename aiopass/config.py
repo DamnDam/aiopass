@@ -21,6 +21,26 @@ def _get(env: Mapping[str, str], name: str) -> str:
     return (env or os.environ).get(name, "")
 
 
+def read_secret_file(path: str, what: str = "secret file") -> str:
+    """A secret's file path (Docker-secret style): the file's text, stripped."""
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise ConfigError(f"{what} could not be read: {exc}") from exc
+
+
+def parse_credential(credential: str, what: str = "credential") -> tuple[str, str]:
+    """Split 'uuid:password', the basic-auth credential the configure page
+    uses; the uuid part may be a configuration alias. `what` names the
+    source in errors."""
+    uuid, sep, password = credential.partition(":")
+    if not sep or not uuid.strip() or not password.strip():
+        raise ConfigError(
+            f"{what} must be 'uuid:password' (an alias is accepted for uuid)"
+        )
+    return uuid.strip(), password
+
+
 def _secret(env: Mapping[str, str], name: str) -> str:
     """Read NAME, or NAME_FILE (a Docker secret). Never logged, never rendered."""
     direct = _get(env, name).strip()
@@ -28,10 +48,7 @@ def _secret(env: Mapping[str, str], name: str) -> str:
     if direct and file_env:
         raise ConfigError(f"Set {name} or {name}_FILE, not both")
     if file_env:
-        try:
-            return Path(file_env).read_text(encoding="utf-8").strip()
-        except OSError as exc:
-            raise ConfigError(f"{name}_FILE could not be read: {exc}") from exc
+        return read_secret_file(file_env, f"{name}_FILE")
     if not direct:
         raise ConfigError(f"{name} (or {name}_FILE) is required")
     return direct
@@ -129,11 +146,7 @@ class Settings:
             raise ConfigError("AIO_URL must be an http(s) URL")
 
         credential = _secret(env, "AIO_CREDENTIAL")
-        uuid, sep, password = credential.partition(":")
-        if not sep or not uuid or not password:
-            raise ConfigError(
-                "AIO_CREDENTIAL must be 'uuid:password' (an alias is accepted for uuid)"
-            )
+        parse_credential(credential, "AIO_CREDENTIAL")
 
         allowed_group = _get(env, "ALLOWED_GROUP").strip()
         if not allowed_group:
