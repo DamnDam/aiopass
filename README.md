@@ -261,3 +261,9 @@ messages -i aiopass/locales/messages.pot -d aiopass/locales`). The compiled
 compiles them from the committed `.po` files in a build stage, and running
 the tests needs one
 `uv run pybabel compile -D messages -d aiopass/locales` first.
+
+## Maintainers
+
+The release process and CI workflows (label-gated releases, the reusable
+build, PR checks, Dependabot) are documented in
+[`docs/release.md`](docs/release.md).
