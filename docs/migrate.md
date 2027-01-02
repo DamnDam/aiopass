@@ -15,11 +15,31 @@ uv run aiopass-migrate import --url https://aio2.example \
     aiopass-migrate-Alice-20270102-120000.json
 ```
 
+## Limitations
+
+The tool works within what the Jellyfin surface's listings expose, and
+upstream stamps watch state its own way:
+
+- **Watch times**: a fully played title is stamped with the import time —
+  only in-progress positions keep their original watch date. A play count
+  above one normalises to one.
+- **Drops**: on a series, a dislike is the drop; `import` models a dropped
+  series as a dislike.
+- **Listings**: favourites come from their own listing (the history listing
+  carries played or in-progress rows only; the favourites listing caps at
+  500), so a favourite with no watch activity exports fine. No listing
+  exposes a rating or a drop on a title with no watch activity and no
+  favourite row: such a title stays out of a bundle, and survives a `clear`.
+- **PIN-locked profiles** are refused — the tool holds no PINs.
+
 ## Command reference
 
 `aiopass-migrate {export,import,clear}` (`python -m aiopass.migrate` is the
-same tool; `--help` on any command repeats this list). The three commands
-share these options:
+same tool; `--help` on any command repeats this list). Every phase shows a
+progress bar with a rate and estimate (silent when not on a terminal);
+writes are idempotent, so an interrupted `import` can be re-run, and
+playlists are matched by name and replaced rather than duplicated. The
+three commands share these options:
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -53,62 +73,30 @@ writes, playlists) and names the first twenty unmatched titles.
 |---|---|
 | `--dry-run` | list what would be cleared, but write nothing |
 
-## Exit codes
+## Running from Docker
 
-| Code | Meaning |
-|---|---|
-| `0` | success |
-| `1` | operator error: unknown configuration, wrong password or unknown profile, a PIN-locked profile, an unreadable bundle, failed writes (re-run; writes are idempotent), or an import that applied nothing |
-| `2` | no `--url` given and `AIO_URL` is unset (argparse usage errors exit 2 as well) |
-
-Progress bars and log lines go to stderr; the per-run summaries (exported
-rows, cleared counts, the import report) go to stdout.
-
-`aiopass-migrate` is the console script pyproject installs (`python -m
-aiopass.migrate` is the same tool). From a built Docker image, override the
-web-server command — the image's default CMD only runs uvicorn. The image
-runs as uid 65532, so matching the host's uid keeps the bind mounts
-writable; the bundle must go through one, because anything left in the
-container dies with it:
+With the provided compose setup, the image the service runs already holds
+the tool; the image's default command only starts uvicorn, so override the
+entrypoint. `docker compose run` carries the service's environment, secrets
+and data volume, so the credential resolves itself and the bundle travels
+through `/data` (a container that exits with the run loses everything
+written straight to it):
 
 ```sh
-# export: secrets/ mounted read-only, bundle written next to the compose file
-docker run --rm --user "$(id -u):$(id -g)" \
-    -v "$PWD/secrets:/secrets:ro" -v "$PWD:/w" \
-    ghcr.io/damndam/aiopass:0 \
-    aiopass-migrate export --url https://aio.example \
-    --credential-file /secrets/aio_credential --profile Alice \
-    --out /w/aiopass-migrate-Alice.json
+# export: --url defaults to the service's AIO_URL
+docker compose run --rm --entrypoint aiopass-migrate aiopass \
+    export --credential-file /run/secrets/aio_credential \
+    --profile Alice --out /data/aiopass-migrate-Alice.json
 
-# import: the exported bundle read from the same mount
-docker run --rm --user "$(id -u):$(id -g)" \
-    -v "$PWD/secrets:/secrets:ro" -v "$PWD:/w" \
-    ghcr.io/damndam/aiopass:0 \
-    aiopass-migrate import --url https://aio2.example \
-    --credential-file /secrets/aio2_credential --profile Bob \
-    /w/aiopass-migrate-Alice.json
+# fetch the bundle out of the data volume
+docker compose run --rm --entrypoint cat aiopass \
+    /data/aiopass-migrate-Alice.json > aiopass-migrate-Alice.json
+
+# import (for another instance, add --url https://aio2.example)
+docker compose run --rm --entrypoint aiopass-migrate aiopass \
+    import --credential-file /run/secrets/aio_credential \
+    --profile Bob /data/aiopass-migrate-Alice.json
 ```
-
-`import` takes `--dry-run` (resolve and report, write nothing) and `--clear`
-(wipe the target profile's data before applying — destructive). A `clear`
-command does that wipe on its own, no bundle needed: watch history,
-favourites, ratings, playlists, and the stored preferences go, and
-`--dry-run` lists what would go. What no listing exposes — a title rated or
-dropped with no watch activity and no favourite row — survives a clear, as
-it stays out of a bundle. Every phase shows a
-progress bar with a rate and estimate (silent when not on a terminal).
-Requests are paced (`--delay`, default 0.5 s) to stay under AIOStreams'
-per-IP rate limit, and writes are idempotent, so an interrupted import can
-be re-run; playlists are matched by name and replaced rather than duplicated.
-
-Fidelity follows the upstream's routes: a fully played title is stamped with
-the import time (only in-progress positions keep their original watch date),
-a play count above one normalises to one, and on a series a dislike is the
-drop. Favourites are read from their own listing (the history listing only
-carries played or in-progress rows; the favourites listing caps at 500), so
-favourites with no watch activity export too. A series dropped without any
-watch activity is the one shape no listing exposes, so it stays out of the
-bundle. Profiles with a PIN are refused — this tool holds no PINs.
 
 ## Bundle format
 

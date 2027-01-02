@@ -25,7 +25,7 @@ services:
     # The audit always persists to /data; tmpfs keeps it in RAM for dev.
     tmpfs: [/tmp, /data]
     cap_drop: [ALL]
-    security_opt: [no-new-privileges: true]
+    security_opt: ["no-new-privileges:true"]
     # Healthcheck is inherited from the image's HEALTHCHECK (with start-period).
 
 secrets:
