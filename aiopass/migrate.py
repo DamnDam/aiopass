@@ -49,6 +49,7 @@ _KIND_BY_TYPE = {"Movie": "movie", "Series": "series", "Episode": "episode"}
 # The Jellyfin surface's own limiter is 250 requests per 30 s per IP
 # (upstream's rateLimits.jellyfinApi); 2 req/s sits well under it.
 DEFAULT_DELAY = 0.5
+RATE_LIMIT_WINDOW = 30.0
 AUTH_HEADER = (
     'MediaBrowser Client="AIOPass Migrate", Device="cli", '
     'DeviceId="aiopass-migrate", Version="1.0"'
@@ -162,6 +163,17 @@ class Upstream:
     def close(self) -> None:
         self._http.close()
 
+    def _backoff(self, response: httpx.Response) -> float:
+        """Wait out a 429: Retry-After when given, else the limiter window."""
+        raw = response.headers.get("Retry-After")
+        try:
+            seconds = float(raw) if raw else 0.0
+        except ValueError:
+            seconds = 0.0
+        if seconds > 0:
+            return seconds
+        return RATE_LIMIT_WINDOW + 0.5
+
     def _pace(self) -> None:
         if self._last:
             remaining = self._delay - (time.monotonic() - self._last)
@@ -179,8 +191,10 @@ class Upstream:
             if response.status_code != 429:
                 return response
             if attempt < 2:
-                time.sleep(5.2)  # the limiter's window is 5 s
-        raise MigrateError(f"{method} {path}: rate limited repeatedly")
+                time.sleep(self._backoff(response))
+        raise MigrateError(
+            f"{method} {path}: rate limited repeatedly; raise --delay"
+        )
 
     def _sign_in(self, password: str) -> None:
         username = self.uuid if not self.profile else f"{self.uuid}/{self.profile}"

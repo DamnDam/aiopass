@@ -385,6 +385,19 @@ def test_history_cursor_that_never_advances_stops() -> None:
     assert FakeUp.calls == 2
 
 
+def test_backoff_honours_retry_after_or_the_limiter_window() -> None:
+    import httpx
+
+    up = migrate.Upstream.__new__(migrate.Upstream)  # no network needed
+    retry = httpx.Response(429, headers={"Retry-After": "7"})
+    assert up._backoff(retry) == 7.0
+    assert up._backoff(httpx.Response(429)) == migrate.RATE_LIMIT_WINDOW + 0.5
+    assert (
+        up._backoff(httpx.Response(429, headers={"Retry-After": "soon"}))
+        == migrate.RATE_LIMIT_WINDOW + 0.5
+    )
+
+
 def test_match_matches_provider_ids_case_insensitively() -> None:
     candidates = [
         {
