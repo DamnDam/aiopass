@@ -173,7 +173,7 @@ def flash_context(payload: dict, gettext) -> dict:
             "severity": "warning",
             "text": gettext(
                 "%(user)s comes from PROFILE_MAP — remove the env line "
-                "(and restart) to drop this mapping."
+                "and restart to unlock deletion."
             ) % {"user": profile or gettext("That user")},
         }
     if kind == "config_added":

@@ -104,8 +104,8 @@ msgstr ""
 #: aiopass/flash.py:175
 #, python-format
 msgid ""
-"%(user)s comes from PROFILE_MAP — remove the env line (and restart) to "
-"drop this mapping."
+"%(user)s comes from PROFILE_MAP — remove the env line and restart to "
+"unlock deletion."
 msgstr ""
 
 #: aiopass/flash.py:177

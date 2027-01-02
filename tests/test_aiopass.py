@@ -808,6 +808,46 @@ async def test_mapping_persists_across_restart(make_app, tmp_path):
     assert re.search(r"<td>\s*zoe\s*</td>.*?<td>\s*Samantha\s*</td>", view.text, re.S)
 
 
+async def test_env_change_releases_stale_seed_mapping(make_app, tmp_path):
+    """A user dropped from PROFILE_MAP keeps the mapping but is unlocked:
+    after the restart the UI removes what the env line no longer owns."""
+    db = str(tmp_path / "mapping.db")
+    app, _ = make_app(mapping_path=db)  # BASE_ENV seeds alice=Alice, ada=Samantha
+    # Restart without alice in the env: her row remains, no longer locked.
+    app, _ = make_app({"PROFILE_MAP": "ada=Samantha"}, mapping_path=db)
+    # damien drives the tab: any request by alice would re-automatch her.
+    damien = {"Remote-User": "damien", "Remote-Groups": "family admins"}
+    async with client_for(app) as client:
+        landing = await client.get("/", headers=damien)
+        assert landing.status_code == 200
+        token = client.cookies.get("aiopass.csrf")
+        assert token
+        view = await client.get("/profiles", headers=damien)
+        assert "<td>alice</td>" in view.text  # released: still mapped …
+        removed = await client.post(
+            "/profiles/remove",
+            headers=damien,
+            data={"user": "alice", "csrf": token},
+            follow_redirects=False,
+        )
+        assert removed.status_code == 303
+        clean = await client.get("/profiles", headers=damien)
+        assert re.search(r"<td>\s*alice\s*</td>", clean.text) is None  # …and removable
+        activity = await client.get("/partials/activity", headers=damien)
+        assert "mapping-removed" in activity.text
+        # A user the env still names stays locked.
+        refused = await client.post(
+            "/profiles/remove",
+            headers=damien,
+            data={"user": "ada", "csrf": token},
+            follow_redirects=False,
+        )
+        assert refused.status_code == 303
+        locked = await client.get("/profiles", headers=damien)
+        assert "comes from PROFILE_MAP" in locked.text
+        assert "<td>ada</td>" in locked.text and "<td>Samantha</td>" in locked.text
+
+
 async def test_operator_without_profile_lands_on_operator_tab(make_app):
     """No redirect for profile-less operators — no nag card for them."""
     app, _ = make_app({"PROFILE_MAP": ""})

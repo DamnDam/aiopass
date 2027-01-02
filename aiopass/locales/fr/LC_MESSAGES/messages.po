@@ -118,11 +118,11 @@ msgstr "Ce profil n'existe pas dans AIOStreams."
 #: aiopass/flash.py:175
 #, python-format
 msgid ""
-"%(user)s comes from PROFILE_MAP — remove the env line (and restart) to "
-"drop this mapping."
+"%(user)s comes from PROFILE_MAP — remove the env line and restart to "
+"unlock deletion."
 msgstr ""
-"%(user)s provient de PROFILE_MAP — retirez la ligne d'env (et redémarrez)"
-" pour supprimer ce mappage."
+"%(user)s provient de PROFILE_MAP — retirez la ligne d'env et redémarrez"
+" pour déverrouiller la suppression."
 
 #: aiopass/flash.py:177
 msgid "That user"
