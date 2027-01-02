@@ -177,11 +177,36 @@ It holds the same configuration credential as the container and signs in
 through the Jellyfin surface itself; no API key is needed.
 
 ```sh
-uv run python -m aiopass.migrate export --url https://aio.example \
+uv run aiopass-migrate export --url https://aio.example \
     --credential-file secrets/aio_credential --profile Alice
-uv run python -m aiopass.migrate import --url https://aio2.example \
+uv run aiopass-migrate import --url https://aio2.example \
     --credential-file secrets/aio2_credential --profile Bob \
     aiopass-migrate-Alice-20270102-120000.json
+```
+
+`aiopass-migrate` is the console script pyproject installs (`python -m
+aiopass.migrate` is the same tool). From a built Docker image, override the
+web-server command — the image's default CMD only runs uvicorn. The image
+runs as uid 65532, so matching the host's uid keeps the bind mounts
+writable; the bundle must go through one, because anything left in the
+container dies with it:
+
+```sh
+# export: secrets/ mounted read-only, bundle written next to the compose file
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$PWD/secrets:/secrets:ro" -v "$PWD:/w" \
+    ghcr.io/damndam/aiopass:0 \
+    aiopass-migrate export --url https://aio.example \
+    --credential-file /secrets/aio_credential --profile Alice \
+    --out /w/aiopass-migrate-Alice.json
+
+# import: the exported bundle read from the same mount
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$PWD/secrets:/secrets:ro" -v "$PWD:/w" \
+    ghcr.io/damndam/aiopass:0 \
+    aiopass-migrate import --url https://aio2.example \
+    --credential-file /secrets/aio2_credential --profile Bob \
+    /w/aiopass-migrate-Alice.json
 ```
 
 `import` takes `--dry-run` (resolve and report, write nothing) and `--clear`
@@ -203,7 +228,7 @@ bundle. Profiles with a PIN are refused — this tool holds no PINs.
 ## Local development and tests
 
 ```sh
-uv sync                                          # .venv from uv.lock, dev tools included
+uv sync                                          # .venv from uv.lock, project installed editable, dev tools included
 uv run pytest -q                                 # behavioural tests, stubbed upstream
 uv run python -m tests.stub_upstream             # fake AIOStreams on :9001 (code 111111 approves)
 AIO_URL=http://127.0.0.1:9001 AIO_CREDENTIAL=u:p \

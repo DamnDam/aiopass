@@ -1,6 +1,10 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "aiopass"
-version = "0.4.1"
+version = "0.5.0"
 description = "A forward-auth-gated Quick Connect approval bridge for AIOStreams"
 requires-python = ">=3.12"
 dependencies = [
@@ -12,6 +16,9 @@ dependencies = [
     "tqdm>=4.66",
 ]
 
+[project.scripts]
+aiopass-migrate = "aiopass.migrate:main"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2",
@@ -20,9 +27,6 @@ dev = [
     "ruff>=0.17",
     "zizmor>=1.34",
 ]
-
-[tool.uv]
-package = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
