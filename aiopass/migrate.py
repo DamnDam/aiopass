@@ -4,12 +4,16 @@ Exports what the Jellyfin surface keeps per profile — watch history rows
 (played titles and in-progress positions), favourites, ratings, playback
 and display preferences, and playlists — into a portable JSON bundle, and
 imports a bundle into another profile, optionally on another AIOStreams
-instance.
+instance. `clear` wipes one profile's Jellyfin-side data — watch history,
+favourites, ratings, playlists, and the stored preferences — with no
+bundle.
 
     uv run python -m aiopass.migrate export --url https://aio.example \
         --credential-file secrets/aio_credential --profile Alice
     uv run python -m aiopass.migrate import --url https://aio2.example \
         --credential-file secrets/aio2_credential --profile Bob bundle.json
+    uv run python -m aiopass.migrate clear --url https://aio2.example \
+        --credential-file secrets/aio2_credential --profile Bob
 
 Requests are serialised and paced because AIOStreams rate-limits per
 client IP. Writes are idempotent: an interrupted import can simply be
@@ -20,7 +24,9 @@ Fidelity, set by the upstream's own routes: a fully played title is
 stamped with the import time — only in-progress positions keep their
 original watch date — and a play count above one normalises to one. On a
 series a dislike is the drop, as upstream models it; a dropped series
-therefore imports as one.
+therefore imports as one. A clear reaches what the listings show, so a
+title rated or dropped with no watch activity and no favourite row
+survives it.
 """
 
 from __future__ import annotations
@@ -256,6 +262,15 @@ class Upstream:
         if response.status_code not in (200, 201, 204):
             raise MigrateError(
                 f"POST {path}: HTTP {response.status_code}: {_detail(response)}"
+            )
+
+    def delete(self, path: str, params: dict | None = None) -> None:
+        response = self._request(
+            "DELETE", path, params=params, headers=self._headers_for()
+        )
+        if response.status_code not in (200, 204):
+            raise MigrateError(
+                f"DELETE {path}: HTTP {response.status_code}: {_detail(response)}"
             )
 
 
@@ -843,9 +858,8 @@ def apply_bundle(
     """Returns the process exit code: 0, or 1 on a failed or empty run."""
     stats: Counter = Counter()
     unmatched: list[str] = []
-    if clear and not dry_run:
-        up.post(f"{JELLYFIN}/AIOStreams/History/Clear", body={"userId": up.user_id})
-        stats["cleared"] = 1
+    if clear:
+        stats["failed"] += _clear_profile(up, dry_run=dry_run)
     resolver = Resolver(up, _same_instance(bundle, up))
     _apply_preferences(up, bundle, stats, dry_run)
     rows_bar = _bar(len(bundle.get("items") or []), "import rows")
@@ -900,6 +914,173 @@ def apply_bundle(
         log("some writes failed; re-run the import (idempotent) to converge")
         return 1
     return 0
+
+
+# ---------------------------------------------------------------- clear
+
+
+# The playback preferences upstream's Jellyfin surface keeps (its
+# userConfiguration defaults). Posting them resets the stored profile
+# configuration, because upstream keeps only what differs from these.
+_DEFAULT_CONFIGURATION = {
+    "AudioLanguagePreference": "",
+    "AudioLanguages": [],
+    "PlayDefaultAudioTrack": True,
+    "AudioTypes": ["main", "description", "commentary"],
+    "SubtitleLanguagePreference": "",
+    "SubtitleLanguages": [],
+    "SubtitleTypes": ["normal", "sdh", "forced", "signs"],
+    "ListPreferredSubtitlesOnly": True,
+    "DisplayMissingEpisodes": True,
+    "GroupedFolders": [],
+    "SubtitleMode": "Default",
+    "DisplayCollectionsView": False,
+    "EnableLocalPassword": False,
+    "OrderedViews": [],
+    "LatestItemsExcludes": [],
+    "MyMediaExcludes": [],
+    "HidePlayedInLatest": True,
+    "RememberAudioSelections": True,
+    "RememberSubtitleSelections": True,
+    "EnableNextEpisodeAutoPlay": True,
+    "CastReceiverId": "",
+}
+
+
+def _clear_history(up: Upstream) -> int:
+    """Wipes the profile's watch history; favourites and ratings survive it.
+
+    Upstream deletes rows that carry nothing but watch state and resets
+    the rest to unwatched; returns how many rows it touched.
+    """
+    body = up.post_json(
+        f"{JELLYFIN}/AIOStreams/History/Clear", body={"userId": up.user_id}
+    )
+    cleared = body.get("cleared") if isinstance(body, dict) else None
+    return cleared if isinstance(cleared, int) else 0
+
+
+def _try_delete(up: Upstream, stats: Counter, what: str, path: str) -> bool:
+    """One delete; a failure is counted and reported, never fatal."""
+    try:
+        up.delete(path)
+        return True
+    except MigrateError as exc:
+        stats["failed"] += 1
+        log(f"{what}: delete failed: {exc}")
+        return False
+
+
+def _name(item: dict) -> str:
+    return str(item.get("Name") or item.get("SeriesName") or item.get("Id") or "?")
+
+
+def _rated(userdata: Any) -> bool:
+    ud = userdata if isinstance(userdata, dict) else {}
+    return isinstance(ud.get("Rating"), (int, float)) or isinstance(
+        ud.get("Likes"), bool
+    )
+
+
+def _clear_profile(up: Upstream, *, dry_run: bool) -> int:
+    """Wipes the profile's Jellyfin-side data; returns 1 on failed writes.
+
+    History, favourites, ratings and drops, playlists, and the stored
+    preferences all go. The surface has no listing of ratings, so rated
+    titles are found among the watched rows and the favourites — a rating
+    on a title that is neither survives, as it does for exports. The
+    history clear runs last, so the tags it keeps are gone first and its
+    rows delete outright instead of lingering as unwatched shells.
+    """
+    stats: Counter = Counter()
+    rows = _read_history(up)
+    fav_items = [
+        item for item in _read_favorites(up) if isinstance(item.get("Id"), str)
+    ]
+    items_by_id: dict[str, dict] = {item["Id"]: item for item in fav_items}
+    for row in rows:
+        item = row.get("item") if isinstance(row.get("item"), dict) else {}
+        if isinstance(item.get("Id"), str):
+            items_by_id.setdefault(item["Id"], item)
+    ratings = _read_ratings(up, list(items_by_id))
+    rated = [item_id for item_id in items_by_id if _rated(ratings.get(item_id))]
+    playlists = [
+        listing
+        for listing in _paged_list(
+            up,
+            f"{JELLYFIN}/Users/{up.user_id}/Items",
+            {"IncludeItemTypes": "Playlist"},
+        )
+        if isinstance(listing.get("Id"), str)
+    ]
+    if dry_run:
+        print(
+            f"(dry run) would clear {len(rows)} watch rows, "
+            f"{len(fav_items)} favourites, {len(rated)} ratings, "
+            f"{len(playlists)} playlists, and the stored preferences"
+        )
+        return 0
+    fav_bar = _bar(len(fav_items), "favourites")
+    try:
+        for item in fav_items:
+            fav_bar.update(1)
+            if _try_delete(
+                up,
+                stats,
+                f"favourite {_name(item)}",
+                f"{JELLYFIN}/Users/{up.user_id}/FavoriteItems/{item['Id']}",
+            ):
+                stats["favourites"] += 1
+    finally:
+        fav_bar.close()
+    rated_bar = _bar(len(rated), "ratings")
+    try:
+        for item_id in rated:
+            rated_bar.update(1)
+            if _try_delete(
+                up,
+                stats,
+                f"rating {_name(items_by_id[item_id])}",
+                f"{JELLYFIN}/Users/{up.user_id}/Items/{item_id}/Rating",
+            ):
+                stats["ratings"] += 1
+    finally:
+        rated_bar.close()
+    playlist_bar = _bar(len(playlists), "playlists")
+    try:
+        for listing in playlists:
+            playlist_bar.update(1)
+            if _try_delete(
+                up,
+                stats,
+                f"playlist {_name(listing)}",
+                f"{JELLYFIN}/Items/{listing['Id']}",
+            ):
+                stats["playlists"] += 1
+    finally:
+        playlist_bar.close()
+    _try_post(
+        up,
+        stats,
+        "configuration",
+        f"{JELLYFIN}/Users/{up.user_id}/Configuration",
+        _DEFAULT_CONFIGURATION,
+    )
+    _try_post(
+        up,
+        stats,
+        "display preferences",
+        f"{JELLYFIN}/DisplayPreferences/usersettings",
+        {},
+        params={"userId": up.user_id, "client": "emby"},
+    )
+    stats["cleared"] = _clear_history(up)
+    print(
+        f"cleared {stats['cleared']} watch rows, {stats['favourites']} "
+        f"favourites, {stats['ratings']} ratings, {stats['playlists']} "
+        f"playlists, and the stored preferences; {stats['failed']} failed"
+    )
+    return 1 if stats["failed"] else 0
 
 
 # ---------------------------------------------------------------- CLI
@@ -987,7 +1168,15 @@ def parser() -> argparse.ArgumentParser:
     imp.add_argument(
         "--clear",
         action="store_true",
-        help="wipe the target profile's watch history before applying",
+        help="wipe the target profile's data before applying (history, "
+        "favourites, ratings, playlists, preferences)",
+    )
+    wipe = commands.add_parser("clear", help="wipe one profile's data without a bundle")
+    _common_options(wipe)
+    wipe.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list what would be cleared, but write nothing",
     )
     return top
 
@@ -1025,6 +1214,15 @@ def _import_command(args: argparse.Namespace, credential: str) -> int:
         up.close()
 
 
+def _clear_command(args: argparse.Namespace, credential: str) -> int:
+    up = Upstream(args.url, credential, args.profile, args.delay)
+    try:
+        log(f"clearing {up.profile or 'the owner'} ({up.user_name or 'unknown name'})")
+        return _clear_profile(up, dry_run=args.dry_run)
+    finally:
+        up.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if not args.url:
@@ -1034,6 +1232,8 @@ def main(argv: list[str] | None = None) -> int:
         credential = _load_credential(args)
         if args.command == "export":
             return _export_command(args, credential)
+        if args.command == "clear":
+            return _clear_command(args, credential)
         return _import_command(args, credential)
     except MigrateError as exc:
         log(f"error: {exc}")

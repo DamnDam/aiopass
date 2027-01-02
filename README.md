@@ -210,7 +210,12 @@ docker run --rm --user "$(id -u):$(id -g)" \
 ```
 
 `import` takes `--dry-run` (resolve and report, write nothing) and `--clear`
-(wipe the target profile's history first — destructive). Every phase shows a
+(wipe the target profile's data before applying — destructive). A `clear`
+command does that wipe on its own, no bundle needed: watch history,
+favourites, ratings, playlists, and the stored preferences go, and
+`--dry-run` lists what would go. What no listing exposes — a title rated or
+dropped with no watch activity and no favourite row — survives a clear, as
+it stays out of a bundle. Every phase shows a
 progress bar with a rate and estimate (silent when not on a terminal).
 Requests are paced (`--delay`, default 0.5 s) to stay under AIOStreams'
 per-IP rate limit, and writes are idempotent, so an interrupted import can

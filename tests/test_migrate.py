@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import threading
 import time
@@ -177,6 +178,137 @@ def test_reimport_is_idempotent(server: str, tmp_path: Path) -> None:
     assert rows["m|tt0000001"]["playCount"] == 1
     assert stub.FAVORITES["bob"] == [stub.SERIES_ID]
     assert len(stub.PLAYLISTS["bob"]) == 1
+    assert stub.PLAYLISTS["bob"][0]["items"] == [stub.MOVIE_ID, stub.EPISODE_ID]
+
+
+def test_clear_wipes_everything_without_a_bundle(server: str, tmp_path: Path) -> None:
+    path = tmp_path / "bundle.json"
+    _bundle(server, tmp_path)
+    assert (
+        migrate.main(
+            [
+                "import",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                str(path),
+            ]
+        )
+        == 0
+    )
+    stub.CALLS.clear()
+    assert (
+        migrate.main(
+            [
+                "clear",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+            ]
+        )
+        == 0
+    )
+    # Nothing watched, in progress, favourited or rated survives.
+    assert all(
+        not row["played"] and row["positionMs"] == 0 for row in stub.ROWS["bob"]
+    )
+    assert stub.FAVORITES["bob"] == []
+    assert stub.RATINGS["bob"] == {}
+    assert stub.PLAYLISTS["bob"] == []
+    assert stub.CONFIGS["bob"] == migrate._DEFAULT_CONFIGURATION
+    assert stub.DISPLAY["bob"]["emby"] == {}
+    assert stub.CALLS == []
+
+
+def test_clear_dry_run_writes_nothing(server: str, tmp_path: Path) -> None:
+    path = tmp_path / "bundle.json"
+    _bundle(server, tmp_path)
+    assert (
+        migrate.main(
+            [
+                "import",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                str(path),
+            ]
+        )
+        == 0
+    )
+    stub.CALLS.clear()
+    before = copy.deepcopy(stub.STATE)
+    assert (
+        migrate.main(
+            [
+                "clear",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert copy.deepcopy(stub.STATE) == before
+
+
+def test_import_clear_wipes_the_target_first(server: str, tmp_path: Path) -> None:
+    path = tmp_path / "bundle.json"
+    bundle = _bundle(server, tmp_path)
+    assert (
+        migrate.main(
+            [
+                "import",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                str(path),
+            ]
+        )
+        == 0
+    )
+    bundle["items"] = [
+        entry for entry in bundle["items"] if entry["itemKey"] != "m|tt0000004"
+    ]
+    path.write_text(json.dumps(bundle))
+    assert (
+        migrate.main(
+            [
+                "import",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                "--clear",
+                str(path),
+            ]
+        )
+        == 0
+    )
+    rows = _rows("bob")
+    # The wipe ran before the apply: Delta is gone for good.
+    assert "m|tt0000004" not in rows
+    assert rows["m|tt0000001"]["played"] is True
+    assert rows["e|tt0000002:1:1"]["positionMs"] == 600_000
+    assert stub.FAVORITES["bob"] == [stub.SERIES_ID]
+    assert stub.CONFIGS["bob"] == stub.CONFIGS["alice"]
     assert stub.PLAYLISTS["bob"][0]["items"] == [stub.MOVIE_ID, stub.EPISODE_ID]
 
 
