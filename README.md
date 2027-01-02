@@ -193,7 +193,11 @@ matched by name and replaced rather than duplicated.
 Fidelity follows the upstream's routes: a fully played title is stamped with
 the import time (only in-progress positions keep their original watch date),
 a play count above one normalises to one, and on a series a dislike is the
-drop. Profiles with a PIN are refused — this tool holds no PINs.
+drop. Favourites are read from their own listing (the history listing only
+carries played or in-progress rows; the favourites listing caps at 500), so
+favourites with no watch activity export too. A series dropped without any
+watch activity is the one shape no listing exposes, so it stays out of the
+bundle. Profiles with a PIN are refused — this tool holds no PINs.
 
 ## Local development and tests
 

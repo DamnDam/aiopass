@@ -68,28 +68,32 @@ def test_export_captures_rows_ratings_preferences_and_playlist(
     bundle = _bundle(server, tmp_path)
     assert bundle["schema"] == migrate.BUNDLE_SCHEMA
     assert bundle["source"]["profile"] == "alice"
+    # The history listing carries played and in-progress rows only; the
+    # favorite-only series has no watch row, so its itemKey is None.
     entries = {row["itemKey"]: row for row in bundle["items"]}
-    assert set(entries) == {
-        "m|tt0000001",
-        "e|tt0000002:1:1",
-        "s|tt0000002",
-        "s|tt0000003",
-        "se|tt0000002:1",
-    }
+    assert set(entries) == {"m|tt0000001", "m|tt0000004", "e|tt0000002:1:1", None}
     movie = entries["m|tt0000001"]
     assert movie["userData"]["playCount"] == 2
     assert movie["userData"]["played"] is True
     assert movie["userData"]["rating"] == 7.5
+    delta = entries["m|tt0000004"]
+    assert delta["userData"]["played"] is True
+    assert delta["userData"]["likes"] is True
+    assert delta["userData"]["rating"] is None
     episode = entries["e|tt0000002:1:1"]
     assert episode["userData"]["positionMs"] == 600_000
     assert episode["userData"]["lastPlayedAt"] == stub.NOW_MS - 3_600_000
     assert episode["item"]["SeriesName"] == "Beta"
-    series = entries["s|tt0000002"]
-    assert series["userData"]["favorite"] is True
+    # The favorite-only series comes from the favorites sweep instead.
+    favourites = [row for row in bundle["items"] if row["userData"]["favorite"]]
+    assert len(favourites) == 1
+    series = favourites[0]
+    assert series["item"]["Id"] == stub.SERIES_ID
+    assert series["kind"] == "series"
+    assert series["item"]["Name"] == "Beta"
     assert series["userData"]["rating"] == 8.0
-    dropped = entries["s|tt0000003"]
-    assert dropped["userData"]["likes"] is False
-    assert dropped["userData"]["rating"] is None
+    # Aggregate rows (seasons) ride neither listing.
+    assert not any(row["kind"] == "season" for row in bundle["items"])
     assert bundle["preferences"]["configuration"]["SubtitleMode"] == "OnlyForced"
     assert bundle["preferences"]["displayPreferences"]["emby:usersettings"][
         "CustomPrefs"
@@ -127,6 +131,7 @@ def test_import_round_trip(server: str, tmp_path: Path) -> None:
     assert movie["played"] is True
     assert movie["playCount"] == 1  # normalised from 2, as upstream does
     assert movie["rating"] == 7.5
+    assert rows["m|tt0000004"]["likes"] is True
     episode = rows["e|tt0000002:1:1"]
     assert episode["positionMs"] == 600_000
     # In-progress positions keep their original watch date.
@@ -134,8 +139,7 @@ def test_import_round_trip(server: str, tmp_path: Path) -> None:
     series = rows["s|tt0000002"]
     assert series["favorite"] is True
     assert series["rating"] == 8.0
-    assert rows["s|tt0000003"]["dropped"] is True  # the dislike is the drop
-    assert "se|tt0000002:1" not in rows  # season rows are skipped
+    assert stub.SERIES_ID in stub.FAVORITES["bob"]
     assert stub.CONFIGS["bob"] == stub.CONFIGS["alice"]
     # The import re-posts the exported (defaults-merged) body, so the
     # target's stored copy carries the defaults too.
@@ -171,6 +175,7 @@ def test_reimport_is_idempotent(server: str, tmp_path: Path) -> None:
         )
     rows = _rows("bob")
     assert rows["m|tt0000001"]["playCount"] == 1
+    assert stub.FAVORITES["bob"] == [stub.SERIES_ID]
     assert len(stub.PLAYLISTS["bob"]) == 1
     assert stub.PLAYLISTS["bob"][0]["items"] == [stub.MOVIE_ID, stub.EPISODE_ID]
 
@@ -199,12 +204,15 @@ def test_cross_instance_resolves_hashed_ids_by_search(
         == 0
     )
     rows = _rows("bob")
-    # The packed movie id (a1…) travels; the hashed episode id is re-found
-    # by series search and episode numbering.
+    # The packed movie ids (a1…) travel; the hashed episode and series ids
+    # are re-found by search (series by name, episodes by numbering).
     posted = {call["itemId"] for call in stub.CALLS}
     assert stub.MOVIE_ID in posted
+    assert stub.DELTA_ID in posted
     assert stub.EPISODE_ID in posted
+    assert stub.SERIES_ID in posted
     assert rows["e|tt0000002:1:1"]["positionMs"] == 600_000
+    assert stub.FAVORITES["bob"] == [stub.SERIES_ID]
 
 
 def test_dry_run_writes_nothing(server: str, tmp_path: Path) -> None:

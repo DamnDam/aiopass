@@ -44,6 +44,7 @@ HISTORY_PAGE = 200
 IDS_BATCH = 200
 LIST_PAGE = 100  # the server never returns fewer than requested up to 100
 PLAYLIST_ITEM_LIMIT = 1000
+_KIND_BY_TYPE = {"Movie": "movie", "Series": "series", "Episode": "episode"}
 DEFAULT_DELAY = 0.5  # one request per 0.5 s stays under the 5-per-5-s limiter
 AUTH_HEADER = (
     'MediaBrowser Client="AIOPass Migrate", Device="cli", '
@@ -259,15 +260,8 @@ def _read_history(up: Upstream) -> list[dict]:
     return rows
 
 
-def _read_ratings(up: Upstream, rows: list[dict]) -> dict[str, dict]:
-    """Rating and Likes per item id; the history rows do not carry them."""
-    ids: list[str] = []
-    seen: set[str] = set()
-    for row in rows:
-        raw = (row.get("item") or {}).get("Id")
-        if isinstance(raw, str) and raw and raw not in seen:
-            seen.add(raw)
-            ids.append(raw)
+def _read_ratings(up: Upstream, ids: list[str]) -> dict[str, dict]:
+    """Rating and Likes per item id; the watch rows do not carry them."""
     out: dict[str, dict] = {}
     for start in range(0, len(ids), IDS_BATCH):
         chunk = ids[start : start + IDS_BATCH]
@@ -295,6 +289,24 @@ def _read_preferences(up: Upstream, client_name: str) -> dict:
     }
 
 
+def _read_favorites(up: Upstream) -> list[dict]:
+    """Built items for every favorite row, favorite-only ones included.
+
+    The history listing skips rows with no play state, so a favorite the
+    profile never watched would be lost without this sweep. The upstream
+    caps its favorites listing at 500 rows.
+    """
+    return _paged_list(
+        up,
+        f"{JELLYFIN}/Users/{up.user_id}/Items",
+        {
+            "Filters": "IsFavorite",
+            "Recursive": "true",
+            "IncludeItemTypes": "Movie,Series,Episode",
+        },
+    )
+
+
 def _read_playlists(up: Upstream) -> list[dict]:
     data = up.get_json(
         f"{JELLYFIN}/Users/{up.user_id}/Items", params={"IncludeItemTypes": "Playlist"}
@@ -320,12 +332,8 @@ def _read_playlists(up: Upstream) -> list[dict]:
     return out
 
 
-def _row_entry(row: dict, ratings: dict[str, dict]) -> dict:
+def _row_entry(row: dict) -> dict:
     item = row.get("item") if isinstance(row.get("item"), dict) else {}
-    raw_id = item.get("Id")
-    userdata = (
-        ratings.get(raw_id, {}) if isinstance(raw_id, str) and raw_id else {}
-    )
     return {
         "itemKey": row.get("itemKey"),
         "kind": row.get("kind"),
@@ -336,10 +344,31 @@ def _row_entry(row: dict, ratings: dict[str, dict]) -> dict:
             "positionMs": int(row.get("positionMs") or 0),
             "durationMs": int(row.get("durationMs") or 0),
             "favorite": bool(row.get("favorite")),
-            "rating": _number(userdata.get("Rating")),
-            "likes": _likes(userdata.get("Likes")),
+            "rating": None,
+            "likes": None,
             "lastPlayedAt": _number(row.get("lastPlayedAt")),
             "origin": row.get("origin"),
+        },
+    }
+
+
+def _favorite_entry(item: dict) -> dict:
+    """A favorite with no watch activity: it rides the favorites listing,
+    never the history (which only carries played or in-progress rows)."""
+    return {
+        "itemKey": None,
+        "kind": _KIND_BY_TYPE.get(str(item.get("Type") or ""), "movie"),
+        "item": _pick(item, _ITEM_FIELDS),
+        "userData": {
+            "played": False,
+            "playCount": 0,
+            "positionMs": 0,
+            "durationMs": 0,
+            "favorite": True,
+            "rating": None,
+            "likes": None,
+            "lastPlayedAt": None,
+            "origin": None,
         },
     }
 
@@ -354,8 +383,34 @@ def _likes(value: Any) -> bool | None:
 
 def export_profile(up: Upstream, client_name: str) -> dict:
     log(f"exporting {up.profile or 'the owner'} ({up.user_name or 'unknown name'})")
-    rows = _read_history(up)
-    ratings = _read_ratings(up, rows)
+    entries: list[dict] = []
+    by_id: dict[str, dict] = {}
+    for row in _read_history(up):
+        entry = _row_entry(row)
+        entries.append(entry)
+        raw_id = entry["item"].get("Id")
+        if isinstance(raw_id, str) and raw_id:
+            by_id[raw_id] = entry
+    favorites = _read_favorites(up)
+    for item in favorites:
+        fid = item.get("Id")
+        if not isinstance(fid, str) or not fid:
+            continue
+        entry = by_id.get(fid)
+        if entry is None:
+            entry = _favorite_entry(item)
+            entries.append(entry)
+            by_id[fid] = entry
+        else:
+            entry["userData"]["favorite"] = True
+    ratings = _read_ratings(up, list(by_id))
+    for entry in entries:
+        raw_id = entry["item"].get("Id")
+        userdata = (
+            ratings.get(raw_id, {}) if isinstance(raw_id, str) and raw_id else {}
+        )
+        entry["userData"]["rating"] = _number(userdata.get("Rating"))
+        entry["userData"]["likes"] = _likes(userdata.get("Likes"))
     return {
         "schema": BUNDLE_SCHEMA,
         "exportedAt": _now_iso(),
@@ -367,7 +422,7 @@ def export_profile(up: Upstream, client_name: str) -> dict:
             "userId": up.user_id,
         },
         "preferences": _read_preferences(up, client_name),
-        "items": [_row_entry(row, ratings) for row in rows],
+        "items": entries,
         "playlists": _read_playlists(up),
     }
 
@@ -536,10 +591,11 @@ def user_data_body(entry: dict) -> dict:
 
 def _playlist_entry(item: dict) -> dict:
     """A playlist entry into the row shape the resolver reads."""
-    kind = {"Movie": "movie", "Series": "series", "Episode": "episode"}.get(
-        str(item.get("Type") or ""), "movie"
-    )
-    return {"kind": kind, "item": item, "userData": {}}
+    return {
+        "kind": _KIND_BY_TYPE.get(str(item.get("Type") or ""), "movie"),
+        "item": item,
+        "userData": {},
+    }
 
 
 def _label(entry: dict) -> str:

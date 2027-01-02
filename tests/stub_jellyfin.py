@@ -24,7 +24,7 @@ NOW_MS = 1_700_000_000_000
 MOVIE_ID = "a100ff00ff00ff00ff00ff00ff00ff00"  # a1 = packed: travels anywhere
 EPISODE_ID = "b211ee11ee11ee11ee11ee11ee11ee11"  # b2 = hashed: this instance only
 SERIES_ID = "b222dd22dd22dd22dd22dd22dd22dd22"
-GAMMA_ID = "b233cc33cc33cc33cc33cc33cc33cc33"
+DELTA_ID = "a144ee44ee44ee44ee44ee44ee44ee44"
 
 USERS = {
     "": ("o" * 32, "My Config"),
@@ -70,14 +70,14 @@ EPISODE_2 = {
     "ProviderIds": {"Imdb": "tt0000002"},
     "itemKey": "e|tt0000002:1:2",
 }
-GAMMA = {
-    "Id": GAMMA_ID,
-    "Type": "Series",
-    "Name": "Gamma",
-    "ProviderIds": {"Imdb": "tt0000003"},
-    "itemKey": "s|tt0000003",
+DELTA = {
+    "Id": DELTA_ID,
+    "Type": "Movie",
+    "Name": "Delta",
+    "ProviderIds": {"Imdb": "tt0000004"},
+    "itemKey": "m|tt0000004",
 }
-LIBRARY = [MOVIE, SERIES, EPISODE_1, EPISODE_2, GAMMA]
+LIBRARY = [MOVIE, SERIES, EPISODE_1, EPISODE_2, DELTA]
 
 ALICE_ROWS = [
     {
@@ -94,6 +94,19 @@ ALICE_ROWS = [
         "item": dict(MOVIE, itemKey=None),
     },
     {
+        "itemKey": "m|tt0000004",
+        "kind": "movie",
+        "played": True,
+        "playCount": 1,
+        "positionMs": 0,
+        "durationMs": 4_000_000,
+        "favorite": False,
+        "lastPlayedAt": NOW_MS - 10_000_000,
+        "sortAt": NOW_MS - 10_000_000,
+        "origin": "local",
+        "item": dict(DELTA, itemKey=None),
+    },
+    {
         "itemKey": "e|tt0000002:1:1",
         "kind": "episode",
         "played": False,
@@ -105,32 +118,6 @@ ALICE_ROWS = [
         "sortAt": NOW_MS - 3_600_000,
         "origin": "local",
         "item": dict(EPISODE_1, itemKey=None),
-    },
-    {
-        "itemKey": "s|tt0000002",
-        "kind": "series",
-        "played": False,
-        "playCount": 0,
-        "positionMs": 0,
-        "durationMs": 0,
-        "favorite": True,
-        "lastPlayedAt": None,
-        "sortAt": NOW_MS - 7_200_000,
-        "origin": "local",
-        "item": dict(SERIES, itemKey=None),
-    },
-    {
-        "itemKey": "s|tt0000003",
-        "kind": "series",
-        "played": False,
-        "playCount": 0,
-        "positionMs": 0,
-        "durationMs": 0,
-        "favorite": False,
-        "lastPlayedAt": None,
-        "sortAt": NOW_MS - 8_000_000,
-        "origin": "local",
-        "item": dict(GAMMA, itemKey=None),
     },
     {
         "itemKey": "se|tt0000002:1",
@@ -147,11 +134,14 @@ ALICE_ROWS = [
     },
 ]
 
-# Merged out of the watch rows by the upstream, so read per item id.
+# A favorite with no watch activity lives only here: the history listing
+# carries played or in-progress rows, as upstream's listHistory does.
+FAVORITE_ONLY = [SERIES_ID]
+
 ALICE_RATINGS = {
     MOVIE_ID: {"Rating": 7.5},
     SERIES_ID: {"Rating": 8.0},
-    GAMMA_ID: {"Likes": False},
+    DELTA_ID: {"Likes": True},
 }
 
 PRISTINE = {
@@ -162,6 +152,12 @@ PRISTINE = {
         "": [],
     },
     "ratings": {"alice": ALICE_RATINGS, "bob": {}, "carol": {}, "": {}},
+    "favorites": {
+        "alice": FAVORITE_ONLY,
+        "bob": [],
+        "carol": [],
+        "": [],
+    },
     "playlists": {
         "alice": [{"id": "pl" + "0" * 30, "name": "Best of", "items": [MOVIE_ID, EPISODE_ID]}],
         "bob": [],
@@ -204,6 +200,7 @@ reset()
 
 ROWS: dict = STATE["rows"]
 RATINGS: dict = STATE["ratings"]
+FAVORITES: dict = STATE["favorites"]
 PLAYLISTS: dict = STATE["playlists"]
 CONFIGS: dict = STATE["configs"]
 DISPLAY: dict = STATE["display"]
@@ -286,7 +283,11 @@ async def history(request: Request) -> JSONResponse:
     wanted = request.query_params.get("userId")
     if wanted != _own_uid(profile):
         return JSONResponse({"Message": "User not found"}, status_code=404)
-    rows = sorted(ROWS[profile], key=lambda row: -row["sortAt"])
+    # As upstream's listHistory: only played or in-progress rows are listed.
+    rows = sorted(
+        (r for r in ROWS[profile] if r["played"] or r["positionMs"] > 0),
+        key=lambda row: -row["sortAt"],
+    )
     limit = max(1, int(request.query_params.get("limit", "50")))
     cursor = request.query_params.get("cursor")
     start = int(base64.urlsafe_b64decode(cursor).decode()) if cursor else 0
@@ -298,11 +299,34 @@ async def history(request: Request) -> JSONResponse:
     return JSONResponse({"items": page, "cursor": encoded})
 
 
+def _page(params, items: list[dict]) -> dict:
+    start = int(params.get("StartIndex") or 0)
+    limit = int(params.get("Limit") or 100)
+    return {
+        "Items": items[start : start + limit],
+        "TotalRecordCount": len(items),
+        "StartIndex": start,
+    }
+
+
 @app.get("/jellyfin/Users/{uid}/Items")
 async def items(uid: str, request: Request) -> JSONResponse:
     profile = _guard(request)
     if uid != _own_uid(profile):
         return JSONResponse({"Message": "User not found"}, status_code=404)
+    filters = [
+        f.casefold() for f in request.query_params.get("Filters", "").split(",")
+    ]
+    if "isfavorite" in filters:
+        found = [
+            {
+                **{key: value for key, value in lib.items() if key != "itemKey"},
+                "UserData": dict(RATINGS[profile].get(lib["Id"], {})),
+            }
+            for lib in LIBRARY
+            if lib["Id"] in FAVORITES[profile]
+        ]
+        return JSONResponse(_page(request.query_params, found))
     ids = request.query_params.get("Ids")
     if ids:
         found = []
@@ -473,6 +497,8 @@ async def set_userdata(uid: str, item_id: str, request: Request) -> JSONResponse
         row["lastPlayedAt"] = NOW_MS
     if body.get("IsFavorite") is True:
         row["favorite"] = True
+        if item_id not in FAVORITES[profile]:
+            FAVORITES[profile].append(item_id)
     if isinstance(body.get("Rating"), (int, float)):
         row["rating"] = body["Rating"]
         row["likes"] = None
