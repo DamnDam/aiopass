@@ -301,6 +301,112 @@ def test_owner_profile_exports_and_imports(server: str, tmp_path: Path) -> None:
     assert stub.CALLS == []
 
 
+def test_failed_row_write_is_counted_and_skipped(
+    server: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "bundle.json"
+    _bundle(server, tmp_path)
+    stub.FAIL_ON = {stub.MOVIE_ID}
+    assert (
+        migrate.main(
+            [
+                "import",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                str(path),
+            ]
+        )
+        == 1  # a failed write fails the run, after finishing the rest
+    )
+    rows = _rows("bob")
+    assert stub.MOVIE_ID not in {row["item"]["Id"] for row in stub.ROWS["bob"]}
+    # Everything else was still applied.
+    assert rows["e|tt0000002:1:1"]["positionMs"] == 600_000
+    assert stub.SERIES_ID in stub.FAVORITES["bob"]
+    assert len(stub.PLAYLISTS["bob"]) == 1
+
+
+def test_playlist_only_import_succeeds(server: str, tmp_path: Path) -> None:
+    path = tmp_path / "bundle.json"
+    bundle = _bundle(server, tmp_path)
+    bundle["items"] = []
+    path.write_text(json.dumps(bundle))
+    assert (
+        migrate.main(
+            [
+                "import",
+                "--url",
+                server,
+                "--credential",
+                CREDENTIAL,
+                "--profile",
+                "bob",
+                str(path),
+            ]
+        )
+        == 0
+    )
+    assert len(stub.PLAYLISTS["bob"]) == 1
+
+
+def test_history_cursor_that_never_advances_stops() -> None:
+    class FakeUp:
+        user_id = "u"
+        calls = 0
+
+        def get_json(self, path: str, params: dict | None = None) -> dict:
+            FakeUp.calls += 1
+            return {
+                "items": [
+                    {
+                        "itemKey": "m|tt0000001",
+                        "kind": "movie",
+                        "played": True,
+                        "playCount": 1,
+                        "positionMs": 0,
+                        "durationMs": 0,
+                        "favorite": False,
+                        "lastPlayedAt": None,
+                        "sortAt": 1,
+                        "origin": "local",
+                        "item": {"Id": stub.MOVIE_ID, "Type": "Movie"},
+                    }
+                ],
+                "cursor": "same-cursor",
+            }
+
+    rows = migrate._read_history(FakeUp())  # type: ignore[arg-type]
+    # Two pages, then the second identical cursor stops the loop.
+    assert len(rows) == 2
+    assert FakeUp.calls == 2
+
+
+def test_match_matches_provider_ids_case_insensitively() -> None:
+    candidates = [
+        {
+            "Id": stub.MOVIE_ID,
+            "Name": "Alpha",
+            "ProviderIds": {"imdb": "TT0000001"},
+        }
+    ]
+    assert (
+        migrate._match(candidates, "Wrong Name", {"Imdb": "tt0000001"})
+        == stub.MOVIE_ID
+    )
+
+
+def test_same_instance_compares_uuid_case_insensitively() -> None:
+    class FakeUp:
+        uuid = "11111111-2222-3333-4444-555555555555"
+
+    bundle = {"source": {"uuid": "11111111-2222-3333-4444-555555555555".upper()}}
+    assert migrate._same_instance(bundle, FakeUp()) is True
+
+
 def test_bad_credential_fails(server: str, tmp_path: Path) -> None:
     assert (
         migrate.main(

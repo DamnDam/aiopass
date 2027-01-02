@@ -46,7 +46,9 @@ IDS_BATCH = 200
 LIST_PAGE = 100  # the server never returns fewer than requested up to 100
 PLAYLIST_ITEM_LIMIT = 1000
 _KIND_BY_TYPE = {"Movie": "movie", "Series": "series", "Episode": "episode"}
-DEFAULT_DELAY = 0.5  # one request per 0.5 s stays under the 5-per-5-s limiter
+# The Jellyfin surface's own limiter is 250 requests per 30 s per IP
+# (upstream's rateLimits.jellyfinApi); 2 req/s sits well under it.
+DEFAULT_DELAY = 0.5
 AUTH_HEADER = (
     'MediaBrowser Client="AIOPass Migrate", Device="cli", '
     'DeviceId="aiopass-migrate", Version="1.0"'
@@ -250,6 +252,7 @@ def _read_history(up: Upstream) -> list[dict]:
     """The profile's raw watch rows; one page at a time, cursor-paged."""
     rows: list[dict] = []
     cursor: str | None = None
+    used: str | None = None
     bar = _bar(None, "history rows")
     try:
         while True:
@@ -268,6 +271,10 @@ def _read_history(up: Upstream) -> list[dict]:
             cursor = data.get("cursor")
             if not cursor or not fresh:
                 break
+            if cursor == used:
+                log("history: cursor did not advance; stopping")
+                break
+            used = cursor
     finally:
         bar.close()
     return rows
@@ -326,14 +333,14 @@ def _read_favorites(up: Upstream) -> list[dict]:
 
 
 def _read_playlists(up: Upstream) -> list[dict]:
-    data = up.get_json(
-        f"{JELLYFIN}/Users/{up.user_id}/Items", params={"IncludeItemTypes": "Playlist"}
+    listings = _paged_list(
+        up,
+        f"{JELLYFIN}/Users/{up.user_id}/Items",
+        {"IncludeItemTypes": "Playlist"},
+        bar=_paged_progress("playlists"),
     )
-    listings = [entry for entry in data.get("Items") or [] if isinstance(entry, dict)]
-    bar = _bar(len(listings), "playlists")
     out: list[dict] = []
     for listing in listings:
-        bar.update(1)
         playlist_id = listing.get("Id")
         if not isinstance(playlist_id, str) or not playlist_id:
             continue
@@ -349,7 +356,6 @@ def _read_playlists(up: Upstream) -> list[dict]:
             if isinstance(entry, dict)
         ]
         out.append({"name": str(listing.get("Name") or ""), "entries": entries})
-    bar.close()
     return out
 
 
@@ -392,6 +398,14 @@ def _favorite_entry(item: dict) -> dict:
             "origin": None,
         },
     }
+
+
+def _same_instance(bundle: dict, up: Upstream) -> bool:
+    """The export came from this very instance (credential uuid, case-folded)."""
+    return (
+        str(bundle.get("source", {}).get("uuid", "")).casefold()
+        == up.uuid.casefold()
+    )
 
 
 def _number(value: Any) -> float | None:
@@ -577,7 +591,7 @@ def _match(
     candidates: list[dict], name: str, provider_ids: dict | None
 ) -> str | None:
     wanted = {
-        key: str(value).casefold()
+        str(key).casefold(): str(value).casefold()
         for key, value in (provider_ids or {}).items()
         if isinstance(value, (str, int)) and str(value)
     }
@@ -586,10 +600,12 @@ def _match(
             held = candidate.get("ProviderIds")
             if not isinstance(held, dict):
                 continue
-            if any(
-                str(held.get(key, "")).casefold() == value
-                for key, value in wanted.items()
-            ):
+            held = {
+                str(key).casefold(): str(value).casefold()
+                for key, value in held.items()
+                if isinstance(value, (str, int)) and str(value)
+            }
+            if any(held.get(key) == value for key, value in wanted.items()):
                 return str(candidate["Id"])
     lowered = name.casefold()
     for candidate in candidates:
@@ -675,8 +691,30 @@ def _apply_preferences(
         stats["preference_stores"] = len(writes)
         return
     for path, body, params in writes:
+        if _try_post(up, stats, f"preference store {path}", path, body, params):
+            stats["preference_stores"] += 1
+
+
+def _userdata_path(up: Upstream, item_id: str) -> str:
+    return f"{JELLYFIN}/Users/{up.user_id}/Items/{item_id}/UserData"
+
+
+def _try_post(
+    up: Upstream,
+    stats: Counter,
+    what: str,
+    path: str,
+    body: Any,
+    params: dict | None = None,
+) -> bool:
+    """One write; a failure is counted and reported, never fatal."""
+    try:
         up.post(path, body=body, params=params)
-        stats["preference_stores"] += 1
+        return True
+    except MigrateError as exc:
+        stats["failed"] += 1
+        log(f"{what}: write failed: {exc}")
+        return False
 
 
 def _apply_rows(
@@ -709,8 +747,10 @@ def _apply_rows(
             stats["planned"] += 1
             bar.write(f"(dry run) would mark {item_id}: {body}")
             continue
-        up.post(f"{JELLYFIN}/Users/{up.user_id}/Items/{item_id}/UserData", body=body)
-        stats["applied"] += 1
+        if _try_post(
+            up, stats, _label(entry), _userdata_path(up, item_id), body
+        ):
+            stats["applied"] += 1
 
 
 def _apply_playlists(
@@ -727,11 +767,11 @@ def _apply_playlists(
         return
     existing: dict[str, str] = {}
     if not dry_run:
-        data = up.get_json(
+        for listing in _paged_list(
+            up,
             f"{JELLYFIN}/Users/{up.user_id}/Items",
-            params={"IncludeItemTypes": "Playlist"},
-        )
-        for listing in data.get("Items") or []:
+            {"IncludeItemTypes": "Playlist"},
+        ):
             if (
                 isinstance(listing, dict)
                 and isinstance(listing.get("Id"), str)
@@ -768,23 +808,31 @@ def _apply_playlists(
             continue
         target = existing.get(name)
         if target:
-            up.post(f"{JELLYFIN}/Playlists/{target}", body={"Ids": ids})
-            stats["playlists_replaced"] += 1
+            ok = _try_post(
+                up, stats, f"playlist {name!r}",
+                f"{JELLYFIN}/Playlists/{target}", {"Ids": ids},
+            )
+            if ok:
+                stats["playlists_replaced"] += 1
         else:
-            up.post_json(f"{JELLYFIN}/Playlists", body={"Name": name, "Ids": ids})
-            stats["playlists_created"] += 1
+            ok = _try_post(
+                up, stats, f"playlist {name!r} (create)",
+                f"{JELLYFIN}/Playlists", {"Name": name, "Ids": ids},
+            )
+            if ok:
+                stats["playlists_created"] += 1
 
 
 def apply_bundle(
     up: Upstream, bundle: dict, *, dry_run: bool, clear: bool
 ) -> int:
-    """Returns the process exit code: 0, or 1 when nothing was applied."""
+    """Returns the process exit code: 0, or 1 on a failed or empty run."""
     stats: Counter = Counter()
     unmatched: list[str] = []
     if clear and not dry_run:
         up.post(f"{JELLYFIN}/AIOStreams/History/Clear", body={"userId": up.user_id})
         stats["cleared"] = 1
-    resolver = Resolver(up, bundle.get("source", {}).get("uuid", "") == up.uuid)
+    resolver = Resolver(up, _same_instance(bundle, up))
     _apply_preferences(up, bundle, stats, dry_run)
     rows_bar = _bar(len(bundle.get("items") or []), "import rows")
     try:
@@ -801,6 +849,7 @@ def apply_bundle(
     print(
         f"{applied} rows written, "
         f"{stats['unmatched']} unmatched, "
+        f"{stats['failed']} failed writes, "
         f"{stats['skipped_kind']} skipped (season/live), "
         f"{stats['skipped_no_state']} skipped (no state), "
         f"{stats['preference_stores']} preference stores, "
@@ -814,19 +863,27 @@ def apply_bundle(
             print(f"  - {title}")
         if len(unmatched) > 20:
             print(f"  … {len(unmatched) - 20} more")
-    expected = (
+    wrote = (
         stats["applied"]
-        + stats["planned"]
+        + stats["playlists_created"]
+        + stats["playlists_replaced"]
+        + stats["preference_stores"]
+    )
+    planned = stats["planned"] + stats["playlists_planned"]
+    expected = (
+        wrote
+        + planned
         + stats["unmatched"]
         + stats["skipped_kind"]
         + stats["skipped_no_state"]
-        + stats["playlists_created"]
-        + stats["playlists_planned"]
-        + stats["playlists_replaced"]
         + stats["playlists_skipped"]
+        + stats["failed"]
     )
-    if expected and not applied and not stats["planned"]:
+    if expected and not wrote and not planned:
         log("nothing was applied; see the report above")
+        return 1
+    if stats["failed"]:
+        log("some writes failed; re-run the import (idempotent) to converge")
         return 1
     return 0
 
@@ -870,7 +927,8 @@ def _common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--credential",
         default=os.environ.get("AIO_CREDENTIAL", ""),
-        help="configuration credential 'uuid:password' (default: AIO_CREDENTIAL)",
+        help="configuration credential 'uuid:password' (default: AIO_CREDENTIAL; "
+        "argv is visible in ps and shell history — prefer --credential-file)",
     )
     parser.add_argument(
         "--credential-file",

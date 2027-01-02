@@ -33,6 +33,8 @@ USERS = {
     "carol": ("c" * 32, "Carol"),
 }
 LOCKED = {"carol"}
+# Item ids whose UserData write answers 404, to exercise failure handling.
+FAIL_ON: set[str] = set()
 
 MOVIE = {
     "Id": MOVIE_ID,
@@ -184,6 +186,7 @@ STATE = {}
 def reset() -> None:
     """Restores every table in place: the module-level aliases stay valid."""
     global _PLAYLIST_SEQ
+    FAIL_ON.clear()
     fresh = copy.deepcopy(PRISTINE)
     for key, value in fresh.items():
         held = STATE.setdefault(key, copy.deepcopy(value))
@@ -360,7 +363,7 @@ async def items(uid: str, request: Request) -> JSONResponse:
             for lib in LIBRARY
             if lib.get("SeriesId") == parent and lib.get("Type") == "Episode"
         ]
-        return JSONResponse({"Items": found, "TotalRecordCount": len(found), "StartIndex": 0})
+        return JSONResponse(_page(request.query_params, found))
     term = request.query_params.get("SearchTerm")
     if term:
         types = (request.query_params.get("IncludeItemTypes") or "").split(",")
@@ -464,6 +467,8 @@ async def set_userdata(uid: str, item_id: str, request: Request) -> JSONResponse
     if uid != _own_uid(profile):
         return JSONResponse({"Message": "User not found"}, status_code=404)
     body = await request.json()
+    if item_id in FAIL_ON:
+        return JSONResponse({"Message": "Item not found"}, status_code=404)
     CALLS.append({"profile": profile, "itemId": item_id, "body": body})
     row: dict | None = next(
         (r for r in ROWS[profile] if (r.get("item") or {}).get("Id") == item_id), None
