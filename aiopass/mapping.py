@@ -2,7 +2,9 @@
 
 The env var only seeds the table: afterwards mappings live in SQLite at
 /data/mapping.db, edited through the Profiles tab, surviving restarts and
-env changes. Each mapping also names the AIOStreams configuration its
+env changes. A seeded row the env stops naming stays mapped but is
+released on restart: the Profiles tab may then remove it. Each mapping
+also names the AIOStreams configuration its
 profile belongs to ('' = the env-defined default; named configurations are
 managed on the Operator tab). A user logging in without a mapping is
 automatched by case-insensitive name against the default configuration's
@@ -70,7 +72,8 @@ class MappingStore:
         return (row[0], row[1]) if row else None
 
     def source(self, user: str) -> str | None:
-        """Where a mapping came from: seed | manual | auto (None: unmapped)."""
+        """Where a mapping came from: seed | manual | auto (a seed released
+        by an env change reports manual; None: unmapped)."""
         row = self._db.execute(
             "SELECT source FROM mappings WHERE user = ?", (user,)
         ).fetchone()
@@ -140,7 +143,11 @@ class MappingStore:
     def seed(self, pairs: dict[str, str]) -> None:
         """Env pairs are authoritative over seeded rows only: a manual or
         automatched mapping made in the UI survives a changed PROFILE_MAP.
-        Re-seeding updates the profile but keeps the row's configuration."""
+        Re-seeding updates the profile but keeps the row's configuration.
+        Seeded rows the env no longer names are released: they stay mapped
+        but report manual, so the Profiles tab can remove them. Keying is
+        exact-case: a changed case in PROFILE_MAP seeds a second row and
+        releases the old spelling."""
         for user, profile in pairs.items():
             row = self._db.execute(
                 "SELECT profile, source, config FROM mappings WHERE user = ?", (user,)
@@ -149,6 +156,20 @@ class MappingStore:
                 self.set(user, profile, "seed")
             elif row[1] == "seed" and row[0] != profile:
                 self.set(user, profile, "seed", row[2])
+        # Dropped seeds: keep the mapping, unlock UI deletion. updated_at is
+        # untouched: a release is a restart, not an operator edit.
+        if pairs:
+            placeholders = ",".join("?" for _ in pairs)
+            self._db.execute(
+                "UPDATE mappings SET source = 'manual' WHERE source = 'seed'"
+                f" AND user NOT IN ({placeholders})",
+                tuple(pairs),
+            )
+        else:
+            self._db.execute(
+                "UPDATE mappings SET source = 'manual' WHERE source = 'seed'"
+            )
+        self._db.commit()
 
     def close(self) -> None:
         self._db.close()
